@@ -1,0 +1,675 @@
+package com.example.ui
+
+import android.content.Context
+import android.graphics.Bitmap
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.ViewModelProvider
+import androidx.lifecycle.viewModelScope
+import com.example.data.KtpCropSpec
+import com.example.data.KtpOcrScanner
+import com.example.data.LoanRepository
+import com.example.data.PdfAndQrExporter
+import com.example.data.PreferencesRepository
+import com.example.domain.AoProfile
+import com.example.domain.BlockMode
+import com.example.domain.CalculationOutcome
+import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
+import com.example.domain.DefaultInsuranceTables
+import com.example.domain.InputMode
+import com.example.domain.InsuranceRule
+import com.example.domain.InsuranceTableMap
+import com.example.domain.KtpScanResult
+import com.example.domain.LivePreview
+import com.example.domain.LoanCalculator
+import com.example.domain.LoanFormState
+import com.example.domain.LocalAccountInfo
+import com.example.domain.PensionType
+import com.example.domain.SavedSimulation
+import com.example.domain.SimulationResult
+import com.example.domain.TenorScenario
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asSharedFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.io.FileOutputStream
+
+enum class AppTab(val label: String) {
+    CALCULATOR("Simulasi"),
+    REPORT("Laporan"),
+    HISTORY("Riwayat"),
+    SETTINGS("Pengaturan")
+}
+
+sealed interface AlertDialogState {
+    data class PlafondExceeded(val installment: Double, val maxInstallment: Double) : AlertDialogState
+    data class TenorExceeded(val requested: Int, val maxAllowed: Int, val targetAge: Int, val isPlatinumPlus: Boolean) : AlertDialogState
+    data class Info(val title: String, val message: String) : AlertDialogState
+}
+
+data class MainUiState(
+    val activeTab: AppTab = AppTab.CALCULATOR,
+    val form: LoanFormState = LoanFormState(printDateIso = LoanCalculator.todayIso()),
+    val latestResult: SimulationResult? = null,
+    val historyQuery: String = "",
+    val dialog: AlertDialogState? = null,
+    val showInsuranceMaster: Boolean = false,
+    val showResetConfirm: Boolean = false,
+    val showExitConfirm: Boolean = false,
+    val isUnlocked: Boolean = true,
+    val authRecoveryCode: String? = null,
+    val authRecoveryUser: String = "",
+    val authError: String = "",
+    val isExportingPdf: Boolean = false,
+    val isScanningKtp: Boolean = false,
+    val showKtpCamera: Boolean = false,
+    val ktpReviewResult: KtpScanResult? = null,
+    val showTenorComparison: Boolean = false,
+    val comparisonScenarios: List<TenorScenario> = emptyList()
+)
+
+class AppViewModel(
+    private val appContext: Context,
+    private val loanRepo: LoanRepository,
+    private val prefsRepo: PreferencesRepository
+) : ViewModel() {
+
+    private val _uiState = MutableStateFlow(MainUiState())
+    val uiState: StateFlow<MainUiState> = _uiState.asStateFlow()
+
+    private val _snackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
+    val snackbar: SharedFlow<String> = _snackbar.asSharedFlow()
+
+    val darkMode: StateFlow<Boolean> = prefsRepo.darkModeFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val adminRatePercent: StateFlow<Double> = prefsRepo.adminRatePercentFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_ADMIN_RATE_PERCENT)
+
+    val aoProfile: StateFlow<AoProfile> = prefsRepo.aoProfileFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AoProfile())
+
+    val accountInfo: StateFlow<LocalAccountInfo> = prefsRepo.accountInfoFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LocalAccountInfo())
+
+    val insuranceTables: StateFlow<InsuranceTableMap> = loanRepo.insuranceTablesFlow
+        .stateIn(
+            viewModelScope,
+            SharingStarted.WhileSubscribed(5000),
+            DefaultInsuranceTables.DEFAULT_TABLES
+        )
+
+    val savedSimulations: StateFlow<List<SavedSimulation>> = loanRepo.savedSimulationsFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    val currentRule: StateFlow<InsuranceRule?> = combine(
+        _uiState,
+        insuranceTables
+    ) { state, tables ->
+        if (state.form.birthDateIso.isBlank()) null
+        else LoanCalculator.getInsuranceRule(
+            type = state.form.pensionType,
+            birthIso = state.form.birthDateIso,
+            referenceIso = state.form.printDateIso.ifBlank { LoanCalculator.todayIso() },
+            tables = tables
+        )
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
+
+    val livePreview: StateFlow<LivePreview> = combine(
+        _uiState,
+        insuranceTables
+    ) { state, tables ->
+        LoanCalculator.computeLivePreview(state.form, tables)
+    }.stateIn(
+        viewModelScope,
+        SharingStarted.WhileSubscribed(5000),
+        LivePreview(null, null, null, null, false)
+    )
+
+    val filteredHistory: StateFlow<List<SavedSimulation>> = combine(
+        savedSimulations,
+        _uiState
+    ) { list, state ->
+        val q = state.historyQuery.trim().lowercase()
+        if (q.isEmpty()) list
+        else list.filter {
+            it.result.customerName.lowercase().contains(q) ||
+                it.result.nopen.lowercase().contains(q) ||
+                it.result.pensionType.label.lowercase().contains(q)
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), emptyList())
+
+    private var initialAccountChecked = false
+
+    init {
+        viewModelScope.launch {
+            prefsRepo.aoProfileFlow.collect { profile ->
+                if (profile.name.isNotBlank()) {
+                    _uiState.update { s ->
+                        if (s.form.officerName.isBlank()) {
+                            s.copy(form = s.form.copy(officerName = profile.name))
+                        } else s
+                    }
+                }
+            }
+        }
+        viewModelScope.launch {
+            prefsRepo.accountInfoFlow.collect { info ->
+                if (!initialAccountChecked) {
+                    initialAccountChecked = true
+                    if (info.hasAccount) {
+                        _uiState.update { it.copy(isUnlocked = false) }
+                    }
+                }
+            }
+        }
+    }
+
+    fun selectTab(tab: AppTab) {
+        _uiState.update { it.copy(activeTab = tab) }
+    }
+
+    fun updateForm(transform: (LoanFormState) -> LoanFormState) {
+        _uiState.update { state ->
+            state.copy(
+                form = transform(state.form),
+                latestResult = null
+            )
+        }
+    }
+
+    fun setPensionType(type: PensionType) {
+        updateForm { it.copy(pensionType = type) }
+    }
+
+    fun setInputMode(mode: InputMode) {
+        updateForm { current ->
+            if (mode == InputMode.MANUAL) {
+                val rule = currentRule.value
+                current.copy(
+                    inputMode = mode,
+                    manualTenorText = current.manualTenorText.ifBlank { rule?.transactionMaxTenor?.toString() ?: "" },
+                    manualInsuranceRateText = current.manualInsuranceRateText.ifBlank {
+                        rule?.let { r -> LoanCalculator.formatRate(r.ratePercent) } ?: ""
+                    }
+                )
+            } else {
+                current.copy(inputMode = mode)
+            }
+        }
+    }
+
+    fun setBlockMode(mode: BlockMode) {
+        updateForm { it.copy(blockMode = mode) }
+    }
+
+    fun calculateSimulation() {
+        val state = _uiState.value
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+            is CalculationOutcome.Success -> {
+                _uiState.update {
+                    it.copy(
+                        latestResult = outcome.result,
+                        activeTab = AppTab.REPORT
+                    )
+                }
+                emitMessage("Simulasi berhasil dihitung.")
+            }
+            is CalculationOutcome.PlafondExceeded -> {
+                _uiState.update {
+                    it.copy(
+                        latestResult = null,
+                        dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment)
+                    )
+                }
+            }
+            is CalculationOutcome.TenorExceeded -> {
+                _uiState.update {
+                    it.copy(
+                        latestResult = null,
+                        dialog = AlertDialogState.TenorExceeded(
+                            requested = outcome.requestedTenor,
+                            maxAllowed = outcome.maxTenor,
+                            targetAge = outcome.targetAge,
+                            isPlatinumPlus = outcome.isPlatinumPlus
+                        )
+                    )
+                }
+            }
+            is CalculationOutcome.ValidationError -> {
+                _uiState.update {
+                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
+                }
+            }
+        }
+    }
+
+    fun dismissDialog() {
+        _uiState.update { it.copy(dialog = null) }
+    }
+
+    fun requestResetForm() {
+        _uiState.update { it.copy(showResetConfirm = true) }
+    }
+
+    fun dismissResetForm() {
+        _uiState.update { it.copy(showResetConfirm = false) }
+    }
+
+    fun confirmResetForm() {
+        val aoName = aoProfile.value.name
+        _uiState.update {
+            it.copy(
+                showResetConfirm = false,
+                latestResult = null,
+                form = LoanFormState(
+                    officerName = aoName,
+                    printDateIso = LoanCalculator.todayIso()
+                )
+            )
+        }
+        emitMessage("Formulir dikosongkan.")
+    }
+
+    fun saveCurrentSimulation() {
+        val result = _uiState.value.latestResult
+        if (result == null) {
+            calculateSimulation()
+            return
+        }
+        val form = _uiState.value.form
+        viewModelScope.launch {
+            loanRepo.saveSimulation(form, result)
+            emitMessage("Simulasi disimpan ke perangkat ini.")
+        }
+    }
+
+    fun openSavedSimulation(saved: SavedSimulation) {
+        _uiState.update {
+            it.copy(
+                form = saved.form,
+                latestResult = saved.result,
+                activeTab = AppTab.REPORT
+            )
+        }
+        emitMessage("Simulasi ${saved.result.customerName.ifBlank { "tersimpan" }} dibuka.")
+    }
+
+    fun deleteSavedSimulation(id: Long) {
+        viewModelScope.launch {
+            loanRepo.deleteSimulation(id)
+            emitMessage("Simulasi dihapus.")
+        }
+    }
+
+    fun updateHistoryQuery(query: String) {
+        _uiState.update { it.copy(historyQuery = query) }
+    }
+
+    fun toggleDarkMode(enabled: Boolean) {
+        viewModelScope.launch { prefsRepo.setDarkMode(enabled) }
+    }
+
+    fun saveAdminRatePercent(ratePercent: Double) {
+        viewModelScope.launch {
+            prefsRepo.saveAdminRatePercent(ratePercent)
+            _uiState.update { it.copy(latestResult = null) }
+            emitMessage("Biaya administrasi diatur ke ${LoanCalculator.formatAdminRate(ratePercent)}%.")
+        }
+    }
+
+    fun applyMaxPlafond() {
+        val form = _uiState.value.form
+        val salary = LoanCalculator.parseMoney(form.salaryDigits)
+        if (salary == null || salary <= 0.0) {
+            emitMessage("Isi Gaji Bersih terlebih dahulu.")
+            return
+        }
+        val tenor = if (form.inputMode == InputMode.AUTO) {
+            currentRule.value?.transactionMaxTenor
+        } else {
+            form.manualTenorText.trim().toIntOrNull()
+        }
+        if (tenor == null || tenor <= 0) {
+            emitMessage("Pilih Tanggal Lahir atau isi Tenor terlebih dahulu.")
+            return
+        }
+        val interestRate = LoanCalculator.parsePercent(form.ratePercentText)
+        if (interestRate == null || interestRate < 0.0) {
+            emitMessage("Isi bunga per bulan (%) dengan benar.")
+            return
+        }
+        val maxPlafond = LoanCalculator.calculateMaxPlafond(salary, tenor, interestRate)
+        if (maxPlafond == null) {
+            emitMessage("Plafond maksimal tidak dapat dihitung dengan nilai saat ini.")
+            return
+        }
+        updateForm { it.copy(plafondDigits = maxPlafond.toString()) }
+        emitMessage("Plafond maksimal: Rp ${LoanCalculator.formatRupiah(maxPlafond.toDouble())}")
+    }
+
+    fun openTenorComparison() {
+        val state = _uiState.value
+        val scenarios = LoanCalculator.generateTenorScenarios(
+            form = state.form,
+            tables = insuranceTables.value,
+            adminRatePercent = adminRatePercent.value
+        )
+        if (scenarios.isEmpty()) {
+            _uiState.update {
+                it.copy(
+                    dialog = AlertDialogState.Info(
+                        "Data Belum Lengkap",
+                        "Isi tanggal lahir, gaji bersih, plafond, dan bunga terlebih dahulu untuk membandingkan skenario tenor."
+                    )
+                )
+            }
+            return
+        }
+        _uiState.update {
+            it.copy(showTenorComparison = true, comparisonScenarios = scenarios)
+        }
+    }
+
+    fun dismissTenorComparison() {
+        _uiState.update { it.copy(showTenorComparison = false) }
+    }
+
+    fun selectTenorScenario(scenario: TenorScenario) {
+        _uiState.update { state ->
+            val updatedForm = if (scenario.isMaxTenor) {
+                state.form.copy(inputMode = InputMode.AUTO)
+            } else {
+                state.form.copy(
+                    inputMode = InputMode.MANUAL,
+                    manualTenorText = scenario.tenorMonths.toString(),
+                    manualInsuranceRateText = LoanCalculator.formatRate(scenario.insuranceRatePercent)
+                )
+            }
+            state.copy(
+                form = updatedForm,
+                latestResult = null,
+                showTenorComparison = false
+            )
+        }
+        emitMessage("Skenario ${scenario.tenorMonths} bulan dipilih.")
+    }
+
+    fun saveAoProfile(name: String, phone: String) {
+        if (name.trim().isEmpty()) {
+            emitMessage("Nama AO wajib diisi.")
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.saveAoProfile(name, phone)
+            _uiState.update { s ->
+                s.copy(form = s.form.copy(officerName = name.trim()))
+            }
+            emitMessage("Profil AO berhasil disimpan.")
+        }
+    }
+
+    fun saveAoSignature(bitmap: Bitmap) {
+        viewModelScope.launch {
+            val path = withContext(Dispatchers.IO) {
+                val file = File(appContext.filesDir, "ao_signature.png")
+                FileOutputStream(file).use { out ->
+                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+                }
+                file.absolutePath
+            }
+            prefsRepo.saveSignature(path, locked = true)
+            emitMessage("Tanda tangan AO disimpan dan dikunci.")
+        }
+    }
+
+    fun unlockAoSignature() {
+        viewModelScope.launch {
+            prefsRepo.setSignatureLocked(false)
+            emitMessage("Tanda tangan dibuka untuk diubah.")
+        }
+    }
+
+    fun clearAoSignature() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) {
+                val file = File(appContext.filesDir, "ao_signature.png")
+                if (file.exists()) file.delete()
+            }
+            prefsRepo.saveSignature("", locked = false)
+            emitMessage("Tanda tangan dihapus.")
+        }
+    }
+
+    fun setInsuranceMasterVisible(visible: Boolean) {
+        _uiState.update { it.copy(showInsuranceMaster = visible) }
+    }
+
+    fun saveInsuranceTables(tables: InsuranceTableMap) {
+        viewModelScope.launch {
+            loanRepo.saveInsuranceTables(tables)
+            _uiState.update { it.copy(showInsuranceMaster = false, latestResult = null) }
+            emitMessage("Master tabel asuransi berhasil disimpan.")
+        }
+    }
+
+    fun resetInsuranceTables() {
+        viewModelScope.launch {
+            loanRepo.resetInsuranceTables()
+            _uiState.update { it.copy(latestResult = null) }
+            emitMessage("Tabel asuransi dipulihkan ke nilai awal.")
+        }
+    }
+
+    fun exportPdf(context: Context, share: Boolean) {
+        val result = _uiState.value.latestResult ?: run {
+            emitMessage("Hitung simulasi terlebih dahulu.")
+            return
+        }
+        val profile = aoProfile.value
+        _uiState.update { it.copy(isExportingPdf = true) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    val file = PdfAndQrExporter.generateReportPdf(
+                        context = appContext,
+                        result = result,
+                        aoPhone = profile.phone,
+                        signaturePath = profile.signaturePath
+                    )
+                    if (share) {
+                        file to null
+                    } else {
+                        val savedPath = PdfAndQrExporter.savePdfToDownloads(appContext, file).getOrThrow()
+                        file to savedPath
+                    }
+                }
+            }
+            _uiState.update { it.copy(isExportingPdf = false) }
+            outcome.onSuccess { (file, savedPath) ->
+                if (share) {
+                    PdfAndQrExporter.sharePdf(
+                        context = context,
+                        pdfFile = file,
+                        title = "Simulasi Kopnuspos - ${result.customerName}"
+                    )
+                } else {
+                    emitMessage("PDF disimpan di $savedPath")
+                }
+            }.onFailure { err ->
+                emitMessage("Gagal menyiapkan PDF: ${err.message}")
+            }
+        }
+    }
+
+    fun shareWhatsApp(context: Context) {
+        val result = _uiState.value.latestResult ?: run {
+            emitMessage("Hitung simulasi terlebih dahulu.")
+            return
+        }
+        PdfAndQrExporter.shareToWhatsApp(context, LoanCalculator.buildWhatsAppMessage(result))
+    }
+
+    // Offline ML Kit e-KTP Scan Actions
+    fun openKtpCamera() {
+        _uiState.update { it.copy(showKtpCamera = true) }
+    }
+
+    fun closeKtpCamera() {
+        _uiState.update { it.copy(showKtpCamera = false) }
+    }
+
+    fun notifyCameraPermissionDenied() {
+        _uiState.update {
+            it.copy(
+                dialog = AlertDialogState.Info(
+                    "Izin Kamera Diperlukan",
+                    "Aktifkan izin kamera agar bingkai panduan scan e-KTP bisa tampil. Anda tetap bisa memilih foto e-KTP dari tombol Galeri."
+                )
+            )
+        }
+    }
+
+    fun scanKtpFromUri(
+        uri: android.net.Uri,
+        tempFileToDelete: File? = null,
+        cropSpec: KtpCropSpec? = null
+    ) {
+        _uiState.update { it.copy(isScanningKtp = true, showKtpCamera = false) }
+        viewModelScope.launch {
+            val outcome = KtpOcrScanner.scanFromUri(appContext, uri, tempFileToDelete, cropSpec)
+            _uiState.update { it.copy(isScanningKtp = false) }
+            outcome.onSuccess { scanResult ->
+                _uiState.update { it.copy(ktpReviewResult = scanResult) }
+                if (!scanResult.hasAnyData) {
+                    emitMessage("Teks e-KTP belum terbaca jelas. Silakan isi atau foto ulang.")
+                }
+            }.onFailure { err ->
+                emitMessage("Gagal membaca foto KTP: ${err.message ?: "coba foto ulang"}")
+            }
+        }
+    }
+
+    fun applyKtpResult(name: String, birthDateIso: String) {
+        _uiState.update { state ->
+            state.copy(
+                ktpReviewResult = null,
+                latestResult = null,
+                form = state.form.copy(
+                    customerName = if (name.isNotBlank()) name else state.form.customerName,
+                    birthDateIso = if (birthDateIso.isNotBlank()) birthDateIso else state.form.birthDateIso
+                )
+            )
+        }
+        emitMessage("Data e-KTP berhasil diisi ke formulir.")
+    }
+
+    fun dismissKtpReview() {
+        _uiState.update { it.copy(ktpReviewResult = null) }
+    }
+
+    // Local AO Auth Actions
+    fun login(username: String, password: String) {
+        viewModelScope.launch {
+            prefsRepo.verifyLogin(username, password)
+                .onSuccess {
+                    _uiState.update { it.copy(isUnlocked = true, authError = "") }
+                    emitMessage("Selamat datang, ${username.trim()}.")
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(authError = err.message ?: "Login gagal.") }
+                }
+        }
+    }
+
+    fun register(username: String, password: String, confirm: String) {
+        if (password != confirm) {
+            _uiState.update { it.copy(authError = "Konfirmasi password tidak sama.") }
+            return
+        }
+        viewModelScope.launch {
+            prefsRepo.registerAccount(username, password)
+                .onSuccess { code ->
+                    _uiState.update {
+                        it.copy(
+                            authRecoveryCode = code,
+                            authRecoveryUser = username.trim(),
+                            authError = ""
+                        )
+                    }
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(authError = err.message ?: "Registrasi gagal.") }
+                }
+        }
+    }
+
+    fun recoverPassword(username: String, code: String, newPassword: String) {
+        viewModelScope.launch {
+            prefsRepo.resetPasswordWithRecovery(username, code, newPassword)
+                .onSuccess {
+                    _uiState.update { it.copy(authError = "") }
+                    emitMessage("Password berhasil diubah. Silakan login.")
+                }
+                .onFailure { err ->
+                    _uiState.update { it.copy(authError = err.message ?: "Pemulihan gagal.") }
+                }
+        }
+    }
+
+    fun dismissRecoveryCard() {
+        _uiState.update {
+            it.copy(authRecoveryCode = null, authRecoveryUser = "", isUnlocked = true)
+        }
+    }
+
+    fun clearAuthError() {
+        _uiState.update { it.copy(authError = "") }
+    }
+
+    fun saveRecoveryCard(username: String, code: String) {
+        viewModelScope.launch {
+            val saved = withContext(Dispatchers.IO) {
+                val bmp = PdfAndQrExporter.generateRecoveryCardBitmap(username, code)
+                PdfAndQrExporter.saveBitmapToGallery(appContext, bmp, "Kartu-Pemulihan-AO.png")
+            }
+            saved.onSuccess { path ->
+                emitMessage("Kartu pemulihan disimpan ke $path")
+            }.onFailure { err ->
+                emitMessage("Gagal menyimpan kartu: ${err.message}")
+            }
+        }
+    }
+
+    fun lockApp() {
+        _uiState.update { it.copy(isUnlocked = false, authError = "") }
+    }
+
+    fun setExitConfirmVisible(visible: Boolean) {
+        _uiState.update { it.copy(showExitConfirm = visible) }
+    }
+
+    private fun emitMessage(message: String) {
+        _snackbar.tryEmit(message)
+    }
+
+    class Factory(
+        private val appContext: Context,
+        private val loanRepo: LoanRepository,
+        private val prefsRepo: PreferencesRepository
+    ) : ViewModelProvider.Factory {
+        @Suppress("UNCHECKED_CAST")
+        override fun <T : ViewModel> create(modelClass: Class<T>): T {
+            return AppViewModel(appContext, loanRepo, prefsRepo) as T
+        }
+    }
+}

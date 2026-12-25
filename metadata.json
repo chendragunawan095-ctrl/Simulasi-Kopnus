@@ -1,0 +1,6 @@
+{
+  "name": "Simulasi Kredit Kopnus",
+  "description": "Simulasi pinjaman pensiunan Kopnuspos mode lokal Android dengan perhitungan otomatis, tabel asuransi, tanda tangan AO, QR code, dan ekspor PDF.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

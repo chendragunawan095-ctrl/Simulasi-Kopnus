@@ -1,0 +1,349 @@
+package com.example.form.data
+
+import android.content.Context
+import android.content.SharedPreferences
+import com.example.form.model.PdfFontOption
+import com.example.form.model.PdfInkColor
+import org.json.JSONObject
+
+/**
+ * Saved manual adjustment for a single field/box/signature on a PDF page.
+ * Offsets are normalized page fractions [0..1] so they remain resolution- and DPI-independent.
+ */
+data class FieldAdjustment(
+    val dxN: Float = 0f,
+    val dyN: Float = 0f,
+    val sizeScale: Float = 1f,
+    val stepScale: Float = 1f
+) {
+    fun isDefault(): Boolean =
+        kotlin.math.abs(dxN) < 0.00005f &&
+            kotlin.math.abs(dyN) < 0.00005f &&
+            kotlin.math.abs(sizeScale - 1f) < 0.005f &&
+            kotlin.math.abs(stepScale - 1f) < 0.005f
+}
+
+/**
+ * Local per-device printer margin calibration (in millimeters), per-field visual position
+ * overrides (dx, dy, font scale, boxed-digit spacing), plus preferred PDF font & ink color.
+ */
+class PrinterCalibrationStore(context: Context) {
+    private val prefs: SharedPreferences =
+        context.applicationContext.getSharedPreferences("kopnus_printer_cal", Context.MODE_PRIVATE)
+
+    fun getOffsetXMm(formCode: String): Float = prefs.getFloat("${formCode}_x", 0f)
+    fun getOffsetYMm(formCode: String): Float = prefs.getFloat("${formCode}_y", 0f)
+
+    fun setOffset(formCode: String, xMm: Float, yMm: Float) {
+        prefs.edit()
+            .putFloat("${formCode}_x", xMm.coerceIn(-12f, 12f))
+            .putFloat("${formCode}_y", yMm.coerceIn(-12f, 12f))
+            .apply()
+    }
+
+    fun reset(formCode: String) {
+        prefs.edit().remove("${formCode}_x").remove("${formCode}_y").apply()
+    }
+
+    fun getSelectedFont(): PdfFontOption =
+        PdfFontOption.fromId(prefs.getString(KEY_PDF_FONT, PdfFontOption.ARIMO.id))
+
+    fun setSelectedFont(option: PdfFontOption) {
+        prefs.edit().putString(KEY_PDF_FONT, option.id).apply()
+    }
+
+    fun getSelectedInk(): PdfInkColor =
+        PdfInkColor.fromId(prefs.getString(KEY_PDF_INK, PdfInkColor.NAVY.id))
+
+    fun setSelectedInk(ink: PdfInkColor) {
+        prefs.edit().putString(KEY_PDF_INK, ink.id).apply()
+    }
+
+    fun isStampAoSignature(): Boolean = prefs.getBoolean(KEY_STAMP_AO, true)
+    fun setStampAoSignature(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STAMP_AO, enabled).apply()
+    }
+
+    fun isStampAdminSignature(): Boolean = prefs.getBoolean(KEY_STAMP_ADMIN, true)
+    fun setStampAdminSignature(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STAMP_ADMIN, enabled).apply()
+    }
+
+    fun isStampKacabSignature(): Boolean = prefs.getBoolean(KEY_STAMP_KACAB, true)
+    fun setStampKacabSignature(enabled: Boolean) {
+        prefs.edit().putBoolean(KEY_STAMP_KACAB, enabled).apply()
+    }
+
+    fun getPageAdjustments(pageKey: String): Map<String, FieldAdjustment> {
+        val raw = prefs.getString("$KEY_FIELDS_PREFIX$pageKey", null) ?: return emptyMap()
+        return try {
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, FieldAdjustment>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val item = obj.optJSONObject(k) ?: continue
+                val adj = FieldAdjustment(
+                    dxN = item.optDouble("dx", 0.0).toFloat(),
+                    dyN = item.optDouble("dy", 0.0).toFloat(),
+                    sizeScale = item.optDouble("sz", 1.0).toFloat().coerceIn(0.55f, 1.80f),
+                    stepScale = item.optDouble("sp", 1.0).toFloat().coerceIn(0.65f, 1.60f)
+                )
+                if (!adj.isDefault()) out[k] = adj
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
+    fun savePageAdjustments(pageKey: String, adjustments: Map<String, FieldAdjustment>) {
+        val filtered = adjustments.filterValues { !it.isDefault() }
+        if (filtered.isEmpty()) {
+            prefs.edit().remove("$KEY_FIELDS_PREFIX$pageKey").apply()
+            return
+        }
+        val obj = JSONObject()
+        filtered.forEach { (k, adj) ->
+            val item = JSONObject().apply {
+                put("dx", adj.dxN.toDouble())
+                put("dy", adj.dyN.toDouble())
+                put("sz", adj.sizeScale.toDouble())
+                put("sp", adj.stepScale.toDouble())
+            }
+            obj.put(k, item)
+        }
+        prefs.edit().putString("$KEY_FIELDS_PREFIX$pageKey", obj.toString()).apply()
+    }
+
+    fun resetPageAdjustments(pageKey: String) {
+        prefs.edit().remove("$KEY_FIELDS_PREFIX$pageKey").apply()
+    }
+
+    fun getLayoutBackupSummary(): LayoutBackupSummary {
+        var pageCount = 0
+        var fieldCount = 0
+        val offsetForms = mutableSetOf<String>()
+
+        prefs.all.forEach { (key, value) ->
+            when {
+                key.startsWith(KEY_FIELDS_PREFIX) && value is String -> {
+                    try {
+                        val obj = JSONObject(value)
+                        val count = obj.length()
+                        if (count > 0) {
+                            pageCount++
+                            fieldCount += count
+                        }
+                    } catch (_: Exception) {
+                        // Ignore malformed legacy entry
+                    }
+                }
+                key.endsWith("_x") && value is Number && kotlin.math.abs(value.toFloat()) >= 0.01f -> {
+                    offsetForms.add(key.removeSuffix("_x"))
+                }
+                key.endsWith("_y") && value is Number && kotlin.math.abs(value.toFloat()) >= 0.01f -> {
+                    offsetForms.add(key.removeSuffix("_y"))
+                }
+            }
+        }
+        return LayoutBackupSummary(
+            customizedPageCount = pageCount,
+            customizedFieldCount = fieldCount,
+            formOffsetCount = offsetForms.size
+        )
+    }
+
+    fun exportLayoutBackupJson(): String {
+        val root = JSONObject()
+        root.put("format", BACKUP_FORMAT_ID)
+        root.put("version", BACKUP_VERSION)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("fontId", getSelectedFont().id)
+        root.put("inkId", getSelectedInk().id)
+
+        val offsetForms = mutableSetOf<String>()
+        val fieldPagesObj = JSONObject()
+
+        prefs.all.forEach { (key, value) ->
+            when {
+                key.startsWith(KEY_FIELDS_PREFIX) && value is String -> {
+                    val pageKey = key.removePrefix(KEY_FIELDS_PREFIX)
+                    val parsed = getPageAdjustments(pageKey)
+                    if (parsed.isNotEmpty()) {
+                        val pageObj = JSONObject()
+                        parsed.forEach { (fieldKey, adj) ->
+                            val item = JSONObject().apply {
+                                put("dx", adj.dxN.toDouble())
+                                put("dy", adj.dyN.toDouble())
+                                put("sz", adj.sizeScale.toDouble())
+                                put("sp", adj.stepScale.toDouble())
+                            }
+                            pageObj.put(fieldKey, item)
+                        }
+                        fieldPagesObj.put(pageKey, pageObj)
+                    }
+                }
+                key.endsWith("_x") -> offsetForms.add(key.removeSuffix("_x"))
+                key.endsWith("_y") -> offsetForms.add(key.removeSuffix("_y"))
+            }
+        }
+
+        val offsetsObj = JSONObject()
+        offsetForms.forEach { formCode ->
+            val x = getOffsetXMm(formCode)
+            val y = getOffsetYMm(formCode)
+            if (kotlin.math.abs(x) >= 0.01f || kotlin.math.abs(y) >= 0.01f) {
+                offsetsObj.put(
+                    formCode,
+                    JSONObject().apply {
+                        put("x", x.toDouble())
+                        put("y", y.toDouble())
+                    }
+                )
+            }
+        }
+
+        root.put("formOffsets", offsetsObj)
+        root.put("fieldAdjustments", fieldPagesObj)
+        return root.toString(2)
+    }
+
+    fun importLayoutBackupJson(rawJson: String): Result<LayoutBackupSummary> {
+        return try {
+            val root = JSONObject(rawJson.trim())
+            val format = root.optString("format", "")
+            if (format != BACKUP_FORMAT_ID) {
+                return Result.failure(
+                    IllegalArgumentException("File bukan cadangan tata letak KopnusForm yang valid.")
+                )
+            }
+
+            // Parse & validate offsets first before modifying existing prefs
+            val parsedOffsets = mutableMapOf<String, Pair<Float, Float>>()
+            val offsetsObj = root.optJSONObject("formOffsets")
+            if (offsetsObj != null) {
+                val formKeys = offsetsObj.keys()
+                while (formKeys.hasNext()) {
+                    val formCode = formKeys.next().trim()
+                    if (formCode.isEmpty() || formCode.length > 64) continue
+                    val item = offsetsObj.optJSONObject(formCode) ?: continue
+                    val x = safeFiniteFloat(item.optDouble("x", 0.0), -12f, 12f, 0f)
+                    val y = safeFiniteFloat(item.optDouble("y", 0.0), -12f, 12f, 0f)
+                    if (kotlin.math.abs(x) >= 0.01f || kotlin.math.abs(y) >= 0.01f) {
+                        parsedOffsets[formCode] = x to y
+                    }
+                }
+            }
+
+            // Parse & validate per-field adjustments
+            val parsedPages = mutableMapOf<String, Map<String, FieldAdjustment>>()
+            val pagesObj = root.optJSONObject("fieldAdjustments")
+            var totalFields = 0
+            if (pagesObj != null) {
+                val pageKeys = pagesObj.keys()
+                while (pageKeys.hasNext()) {
+                    val pageKey = pageKeys.next().trim()
+                    if (pageKey.isEmpty() || pageKey.length > 80) continue
+                    val pageObj = pagesObj.optJSONObject(pageKey) ?: continue
+                    val fieldMap = mutableMapOf<String, FieldAdjustment>()
+                    val fKeys = pageObj.keys()
+                    while (fKeys.hasNext()) {
+                        val fk = fKeys.next().trim()
+                        if (fk.isEmpty() || fk.length > 64) continue
+                        val item = pageObj.optJSONObject(fk) ?: continue
+                        val adj = FieldAdjustment(
+                            dxN = safeFiniteFloat(item.optDouble("dx", 0.0), -0.35f, 0.35f, 0f),
+                            dyN = safeFiniteFloat(item.optDouble("dy", 0.0), -0.35f, 0.35f, 0f),
+                            sizeScale = safeFiniteFloat(item.optDouble("sz", 1.0), 0.55f, 1.80f, 1f),
+                            stepScale = safeFiniteFloat(item.optDouble("sp", 1.0), 0.65f, 1.60f, 1f)
+                        )
+                        if (!adj.isDefault()) {
+                            fieldMap[fk] = adj
+                        }
+                    }
+                    if (fieldMap.isNotEmpty()) {
+                        parsedPages[pageKey] = fieldMap
+                        totalFields += fieldMap.size
+                    }
+                }
+            }
+
+            val importedFont = root.optString("fontId", "").takeIf { it.isNotBlank() }?.let { PdfFontOption.fromId(it) }
+            val importedInk = root.optString("inkId", "").takeIf { it.isNotBlank() }?.let { PdfInkColor.fromId(it) }
+
+            // Atomically replace saved layout overrides
+            val editor = prefs.edit()
+            prefs.all.keys.forEach { existingKey ->
+                if (existingKey.startsWith(KEY_FIELDS_PREFIX) ||
+                    existingKey.endsWith("_x") ||
+                    existingKey.endsWith("_y")
+                ) {
+                    editor.remove(existingKey)
+                }
+            }
+
+            parsedOffsets.forEach { (formCode, pair) ->
+                editor.putFloat("${formCode}_x", pair.first)
+                editor.putFloat("${formCode}_y", pair.second)
+            }
+
+            parsedPages.forEach { (pageKey, fieldMap) ->
+                val serialized = JSONObject()
+                fieldMap.forEach { (fk, adj) ->
+                    serialized.put(
+                        fk,
+                        JSONObject().apply {
+                            put("dx", adj.dxN.toDouble())
+                            put("dy", adj.dyN.toDouble())
+                            put("sz", adj.sizeScale.toDouble())
+                            put("sp", adj.stepScale.toDouble())
+                        }
+                    )
+                }
+                editor.putString("$KEY_FIELDS_PREFIX$pageKey", serialized.toString())
+            }
+
+            if (importedFont != null) editor.putString(KEY_PDF_FONT, importedFont.id)
+            if (importedInk != null) editor.putString(KEY_PDF_INK, importedInk.id)
+            editor.apply()
+
+            Result.success(
+                LayoutBackupSummary(
+                    customizedPageCount = parsedPages.size,
+                    customizedFieldCount = totalFields,
+                    formOffsetCount = parsedOffsets.size
+                )
+            )
+        } catch (_: Exception) {
+            Result.failure(
+                IllegalArgumentException("File rusak atau format tidak dikenali. Pilih file .json hasil export dari aplikasi ini.")
+            )
+        }
+    }
+
+    private fun safeFiniteFloat(value: Double, min: Float, max: Float, fallback: Float): Float {
+        if (!value.isFinite()) return fallback
+        return value.toFloat().coerceIn(min, max)
+    }
+
+    private companion object {
+        const val KEY_PDF_FONT = "pdf_font_id"
+        const val KEY_PDF_INK = "pdf_ink_id"
+        const val KEY_STAMP_AO = "stamp_sig_ao"
+        const val KEY_STAMP_ADMIN = "stamp_sig_admin"
+        const val KEY_STAMP_KACAB = "stamp_sig_kacab"
+        const val KEY_FIELDS_PREFIX = "field_adj_"
+        const val BACKUP_FORMAT_ID = "kopnusform_layout_backup"
+        const val BACKUP_VERSION = 1
+    }
+}
+
+data class LayoutBackupSummary(
+    val customizedPageCount: Int = 0,
+    val customizedFieldCount: Int = 0,
+    val formOffsetCount: Int = 0
+) {
+    val hasAnySettings: Boolean
+        get() = customizedPageCount > 0 || formOffsetCount > 0
+}

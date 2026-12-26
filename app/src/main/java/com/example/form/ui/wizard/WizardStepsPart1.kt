@@ -1,0 +1,598 @@
+package com.example.form.ui.wizard
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AccountBalance
+import androidx.compose.material.icons.rounded.Badge
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.FamilyRestroom
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.SwapHoriz
+import androidx.compose.material.icons.rounded.Work
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.Surface
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.unit.dp
+import com.example.form.model.FormKeys
+import com.example.form.model.JenisPinjaman
+import com.example.form.ui.components.FormChipSelector
+import com.example.form.ui.components.FormRupiahField
+import com.example.form.ui.components.FormSwitchRow
+import com.example.form.ui.components.FormTextField
+import com.example.form.ui.components.SectionCard
+import com.example.form.ui.theme.AmberContainer
+import com.example.form.ui.theme.AmberDraft
+import com.example.form.ui.theme.EmeraldContainer
+import com.example.form.ui.theme.EmeraldReady
+import com.example.form.ui.theme.JetBrainsMono
+import com.example.form.util.IndoFormat
+
+@Composable
+fun StepIdentitasPribadi(payload: Map<String, String>, onUpdate: (String, String) -> Unit) {
+    fun v(k: String) = payload[k].orEmpty()
+    val domSama = v(FormKeys.DOMISILI_SAMA_KTP) != "false"
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(
+            title = "Identitas Utama (Sesuai KTP)",
+            subtitle = "Sekali isi, otomatis masuk ke seluruh 14 formulir A4.",
+            icon = Icons.Rounded.Person
+        ) {
+            val nikDigits = v(FormKeys.NIK).filter { it.isDigit() }
+            FormTextField(
+                label = "NIK sesuai KTP",
+                value = v(FormKeys.NIK),
+                onValueChange = { onUpdate(FormKeys.NIK, it.filter { c -> c.isDigit() }.take(16)) },
+                helperText = "${nikDigits.length}/16 digit",
+                keyboardType = KeyboardType.Number,
+                mono = true,
+                maxLength = 16
+            )
+            FormTextField(
+                label = "Nama Lengkap sesuai KTP",
+                value = v(FormKeys.NAMA_LENGKAP),
+                onValueChange = { onUpdate(FormKeys.NAMA_LENGKAP, it) },
+                capitalization = KeyboardCapitalization.Characters
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField(
+                    label = "Tempat Lahir",
+                    value = v(FormKeys.TEMPAT_LAHIR),
+                    onValueChange = { onUpdate(FormKeys.TEMPAT_LAHIR, it) },
+                    capitalization = KeyboardCapitalization.Words,
+                    modifier = Modifier.weight(1f)
+                )
+                FormTextField(
+                    label = "Tgl Lahir",
+                    value = v(FormKeys.TGL_LAHIR),
+                    onValueChange = { onUpdate(FormKeys.TGL_LAHIR, it) },
+                    placeholder = "dd-mm-yyyy",
+                    keyboardType = KeyboardType.Number,
+                    mono = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            FormChipSelector(
+                label = "Jenis Kelamin",
+                options = listOf("L" to "Laki-laki (L)", "P" to "Perempuan (P)"),
+                selected = v(FormKeys.JENIS_KELAMIN),
+                onSelect = { onUpdate(FormKeys.JENIS_KELAMIN, it) }
+            )
+            FormChipSelector(
+                label = "Status Perkawinan",
+                options = listOf(
+                    "Kawin" to "Kawin",
+                    "Belum Kawin" to "Belum Kawin",
+                    "Cerai Hidup" to "Cerai Hidup",
+                    "Cerai Mati" to "Cerai Mati"
+                ),
+                selected = v(FormKeys.STATUS_KAWIN),
+                onSelect = { onUpdate(FormKeys.STATUS_KAWIN, it) }
+            )
+            FormChipSelector(
+                label = "Agama",
+                options = listOf(
+                    "Islam" to "Islam",
+                    "Kristen" to "Kristen",
+                    "Katolik" to "Katolik",
+                    "Hindu" to "Hindu",
+                    "Buddha" to "Buddha",
+                    "Konghucu" to "Konghucu"
+                ),
+                selected = v(FormKeys.AGAMA),
+                onSelect = { onUpdate(FormKeys.AGAMA, it) }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField(
+                    label = "No. HP / WA",
+                    value = v(FormKeys.NO_HP),
+                    onValueChange = { onUpdate(FormKeys.NO_HP, it) },
+                    keyboardType = KeyboardType.Phone,
+                    mono = true,
+                    modifier = Modifier.weight(1f)
+                )
+                FormTextField(
+                    label = "Telp. Rumah",
+                    value = v(FormKeys.TELP_RUMAH),
+                    onValueChange = { onUpdate(FormKeys.TELP_RUMAH, it) },
+                    keyboardType = KeyboardType.Phone,
+                    mono = true,
+                    modifier = Modifier.weight(1f)
+                )
+            }
+            FormTextField(
+                label = "Nama Ibu Kandung (sebelum menikah)",
+                value = v(FormKeys.NAMA_IBU_KANDUNG),
+                onValueChange = { onUpdate(FormKeys.NAMA_IBU_KANDUNG, it) },
+                capitalization = KeyboardCapitalization.Characters
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField(
+                    label = "NPWP (opsional)",
+                    value = v(FormKeys.NPWP),
+                    onValueChange = { onUpdate(FormKeys.NPWP, it) },
+                    helperText = "15 digit → kotak lama • 16 digit/NIK → kanan kotak",
+                    mono = true,
+                    modifier = Modifier.weight(1.3f)
+                )
+                FormTextField(
+                    label = "Tanggungan",
+                    value = v(FormKeys.JUMLAH_TANGGUNGAN),
+                    onValueChange = { onUpdate(FormKeys.JUMLAH_TANGGUNGAN, it.filter { c -> c.isDigit() }) },
+                    suffix = "org",
+                    keyboardType = KeyboardType.Number,
+                    modifier = Modifier.weight(0.7f)
+                )
+            }
+            FormChipSelector(
+                label = "Pendidikan Terakhir",
+                options = listOf("SD" to "SD", "SMP" to "SMP", "SMU" to "SMA/SMU", "Diploma 3" to "D3", "S-1" to "S-1", "Lainnya" to "Lainnya"),
+                selected = v(FormKeys.PENDIDIKAN),
+                onSelect = { onUpdate(FormKeys.PENDIDIKAN, it) }
+            )
+            FormTextField(
+                label = "Email (opsional)",
+                value = v(FormKeys.EMAIL),
+                onValueChange = { onUpdate(FormKeys.EMAIL, it) },
+                keyboardType = KeyboardType.Email
+            )
+        }
+
+        SectionCard(
+            title = "Alamat KTP & Domisili",
+            icon = Icons.Rounded.Home
+        ) {
+            FormTextField(
+                label = "Alamat Jalan / Dusun sesuai KTP",
+                value = v(FormKeys.ALAMAT_KTP),
+                onValueChange = { onUpdate(FormKeys.ALAMAT_KTP, it) },
+                singleLine = false,
+                capitalization = KeyboardCapitalization.Words
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("RT / RW", v(FormKeys.RT_RW_KTP), { onUpdate(FormKeys.RT_RW_KTP, it) }, placeholder = "001/002", modifier = Modifier.weight(0.8f))
+                FormTextField("Kelurahan / Desa", v(FormKeys.KEL_KTP), { onUpdate(FormKeys.KEL_KTP, it) }, capitalization = KeyboardCapitalization.Words, modifier = Modifier.weight(1.2f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Kecamatan", v(FormKeys.KEC_KTP), { onUpdate(FormKeys.KEC_KTP, it) }, capitalization = KeyboardCapitalization.Words, modifier = Modifier.weight(1f))
+                FormTextField("Kabupaten / Kota", v(FormKeys.KOTA_KTP), { onUpdate(FormKeys.KOTA_KTP, it) }, capitalization = KeyboardCapitalization.Words, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Provinsi", v(FormKeys.PROV_KTP), { onUpdate(FormKeys.PROV_KTP, it) }, capitalization = KeyboardCapitalization.Words, modifier = Modifier.weight(1f))
+                FormTextField("Kode Pos", v(FormKeys.KODE_POS_KTP), { onUpdate(FormKeys.KODE_POS_KTP, it.filter { c -> c.isDigit() }.take(5)) }, keyboardType = KeyboardType.Number, mono = true, modifier = Modifier.weight(0.7f))
+            }
+            FormTextField("Sudah tinggal sejak (Bulan / Tahun)", v(FormKeys.TINGGAL_SEJAK_KTP), { onUpdate(FormKeys.TINGGAL_SEJAK_KTP, it) }, placeholder = "05 / 2010")
+            FormChipSelector(
+                label = "Status Tempat Tinggal",
+                options = listOf(
+                    "Hak Milik Pribadi" to "Milik Pribadi",
+                    "Hak Milik Dinas" to "Rumah Dinas",
+                    "Kontrak / Sewa" to "Kontrak / Sewa"
+                ),
+                selected = v(FormKeys.STATUS_RUMAH),
+                onSelect = { onUpdate(FormKeys.STATUS_RUMAH, it) }
+            )
+            FormSwitchRow(
+                title = "Alamat domisili sama dengan KTP",
+                checked = domSama,
+                onCheckedChange = { onUpdate(FormKeys.DOMISILI_SAMA_KTP, it.toString()) }
+            )
+            if (!domSama) {
+                FormTextField("Alamat Domisili", v(FormKeys.ALAMAT_DOMISILI), { onUpdate(FormKeys.ALAMAT_DOMISILI, it) }, singleLine = false, capitalization = KeyboardCapitalization.Words)
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField("RT / RW", v(FormKeys.RT_RW_DOMISILI), { onUpdate(FormKeys.RT_RW_DOMISILI, it) }, modifier = Modifier.weight(0.8f))
+                    FormTextField("Kelurahan", v(FormKeys.KEL_DOMISILI), { onUpdate(FormKeys.KEL_DOMISILI, it) }, modifier = Modifier.weight(1.2f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField("Kecamatan", v(FormKeys.KEC_DOMISILI), { onUpdate(FormKeys.KEC_DOMISILI, it) }, modifier = Modifier.weight(1f))
+                    FormTextField("Kota", v(FormKeys.KOTA_DOMISILI), { onUpdate(FormKeys.KOTA_DOMISILI, it) }, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField("Kode Pos", v(FormKeys.KODE_POS_DOMISILI), { onUpdate(FormKeys.KODE_POS_DOMISILI, it) }, keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                    FormTextField("Tinggal Sejak", v(FormKeys.TINGGAL_SEJAK_DOMISILI), { onUpdate(FormKeys.TINGGAL_SEJAK_DOMISILI, it) }, modifier = Modifier.weight(1f))
+                }
+            }
+        }
+    }
+}
+
+@Composable
+fun StepDataPensiun(payload: Map<String, String>, onUpdate: (String, String) -> Unit) {
+    fun v(k: String) = payload[k].orEmpty()
+    val isAsabri = FormKeys.isAsabriPensiunan(payload)
+    val gajiDiPos = FormKeys.isGajiDiKantorPos(payload)
+    val selectedKategori = if (isAsabri) FormKeys.KATEGORI_ASABRI else FormKeys.KATEGORI_PNS_TASPEN
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(
+            title = "Kategori Pensiunan & Status Gaji",
+            subtitle = "Menentukan apakah formulir mutasi gaji perlu diisi dan dicetak.",
+            icon = Icons.Rounded.Badge
+        ) {
+            FormChipSelector(
+                label = "Jenis Pensiunan",
+                options = listOf(
+                    FormKeys.KATEGORI_PNS_TASPEN to "PNS (PT TASPEN)",
+                    FormKeys.KATEGORI_ASABRI to "ASABRI / TNI / Polisi"
+                ),
+                selected = selectedKategori,
+                onSelect = { onUpdate(FormKeys.KATEGORI_PENSIUNAN, it) }
+            )
+            FormChipSelector(
+                label = "Lokasi Gaji Pensiun Saat Ini",
+                options = listOf(
+                    "true" to "Sudah di Kantor Pos",
+                    "false" to "Belum (Bank Lain)"
+                ),
+                selected = if (gajiDiPos) "true" else "false",
+                onSelect = { onUpdate(FormKeys.GAJI_DI_KANTOR_POS, it) }
+            )
+
+            // Dynamic auto-selection explanation banner
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (gajiDiPos) EmeraldContainer else AmberContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (gajiDiPos) Icons.Rounded.CheckCircle else Icons.Rounded.SwapHoriz,
+                        contentDescription = null,
+                        tint = if (gajiDiPos) EmeraldReady else AmberDraft,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (gajiDiPos) {
+                                "Tidak perlu formulir mutasi gaji"
+                            } else if (isAsabri) {
+                                "Wajib Mutasi ASABRI"
+                            } else {
+                                "Wajib Mutasi Taspen"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (gajiDiPos) EmeraldReady else AmberDraft
+                        )
+                        Text(
+                            text = if (gajiDiPos) {
+                                "Gaji sudah dibayar lewat Kantor Pos. Formulir mutasi otomatis dilewati."
+                            } else if (isAsabri) {
+                                "Pensiunan ASABRI / TNI / Polisi dengan gaji di luar Pos otomatis memakai Formulir Mutasi ASABRI."
+                            } else {
+                                "Pensiunan PNS dengan gaji di luar Pos otomatis memakai Formulir Mutasi PT TASPEN."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (gajiDiPos) EmeraldReady else AmberDraft
+                        )
+                    }
+                }
+            }
+
+            if (!gajiDiPos) {
+                FormTextField(
+                    label = "Bank / Kantor Bayar Saat Ini (Asal)",
+                    value = v(FormKeys.KANTOR_BAYAR_MANFAAT),
+                    onValueChange = { onUpdate(FormKeys.KANTOR_BAYAR_MANFAAT, it) },
+                    placeholder = "Contoh: Bank BRI / Mandiri Taspen / BTPN"
+                )
+            } else {
+                FormTextField(
+                    label = "Kantor Bayar Manfaat Pensiun",
+                    value = v(FormKeys.KANTOR_BAYAR_MANFAAT),
+                    onValueChange = { onUpdate(FormKeys.KANTOR_BAYAR_MANFAAT, it) },
+                    placeholder = "PT POS INDONESIA"
+                )
+            }
+
+            FormTextField("Nomor Pensiun (Nopen)", v(FormKeys.NOPEN), { onUpdate(FormKeys.NOPEN, it) }, mono = true)
+            FormTextField("Nomor SK Pensiun", v(FormKeys.NO_SK_PENSIUN), { onUpdate(FormKeys.NO_SK_PENSIUN, it) }, mono = true)
+            FormChipSelector(
+                label = "Status Penerima Pensiun",
+                options = listOf("Sendiri" to "Sendiri", "Janda" to "Janda", "Duda" to "Duda"),
+                selected = v(FormKeys.JENIS_PENSIUN),
+                onSelect = { onUpdate(FormKeys.JENIS_PENSIUN, it) }
+            )
+            FormTextField("Nama Penerima (kosongkan jika sama dgn KTP)", v(FormKeys.NAMA_PENERIMA), { onUpdate(FormKeys.NAMA_PENERIMA, it) }, capitalization = KeyboardCapitalization.Characters)
+            FormRupiahField("Gaji Pensiun per Bulan", v(FormKeys.GAJI_PENSIUN), { onUpdate(FormKeys.GAJI_PENSIUN, it) })
+
+            if (isAsabri) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField("No. KTPA (ASABRI)", v(FormKeys.NO_KTPA), { onUpdate(FormKeys.NO_KTPA, it) }, mono = true, modifier = Modifier.weight(1f))
+                    FormTextField("No. KTA", v(FormKeys.NO_KTA), { onUpdate(FormKeys.NO_KTA, it) }, mono = true, modifier = Modifier.weight(1f))
+                }
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField("NRP / NIP", v(FormKeys.NRP_NIP), { onUpdate(FormKeys.NRP_NIP, it) }, mono = true, modifier = Modifier.weight(1f))
+                    FormTextField("Pangkat", v(FormKeys.PANGKAT), { onUpdate(FormKeys.PANGKAT, it) }, modifier = Modifier.weight(1f))
+                }
+                FormTextField("Kesatuan", v(FormKeys.KESATUAN), { onUpdate(FormKeys.KESATUAN, it) })
+            }
+        }
+
+        SectionCard(
+            title = "Data Pekerjaan & Keuangan (Pembukaan Rek)",
+            icon = Icons.Rounded.Work
+        ) {
+            FormChipSelector(
+                label = "Pekerjaan",
+                options = listOf("Pensiunan" to "Pensiunan", "Pegawai Negeri" to "PNS", "ABRI" to "TNI / Polri", "Karyawan" to "Karyawan", "Wiraswasta" to "Wiraswasta", "Lainnya" to "Lainnya"),
+                selected = v(FormKeys.PEKERJAAN),
+                onSelect = { onUpdate(FormKeys.PEKERJAAN, it) }
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Gaji Kotor", v(FormKeys.GAJI_KOTOR), { onUpdate(FormKeys.GAJI_KOTOR, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Total Potongan", v(FormKeys.TOTAL_POTONGAN_GAJI), { onUpdate(FormKeys.TOTAL_POTONGAN_GAJI, it) }, modifier = Modifier.weight(1f))
+            }
+            FormRupiahField("Gaji Bersih Bulan Terakhir", v(FormKeys.GAJI_BERSIH), { onUpdate(FormKeys.GAJI_BERSIH, it) })
+            FormRupiahField("Pengeluaran / Bulan (opsional)", v(FormKeys.PENGELUARAN_BULAN), { onUpdate(FormKeys.PENGELUARAN_BULAN, it) })
+            FormTextField("Nama Instansi / Usaha (opsional)", v(FormKeys.NAMA_INSTANSI), { onUpdate(FormKeys.NAMA_INSTANSI, it) })
+            FormTextField("Nama Referensi (opsional)", v(FormKeys.NAMA_REFERENSI), { onUpdate(FormKeys.NAMA_REFERENSI, it) })
+        }
+    }
+}
+
+@Composable
+fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, String) -> Unit) {
+    fun v(k: String) = payload[k].orEmpty()
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(
+            title = "Data Suami / Istri (Pasangan)",
+            subtitle = "Dipakai untuk Pembukaan Rekening & Surat Dana Talangan (jika Take Over).",
+            icon = Icons.Rounded.FamilyRestroom
+        ) {
+            FormTextField("Nama Suami / Istri", v(FormKeys.NAMA_PASANGAN), { onUpdate(FormKeys.NAMA_PASANGAN, it) }, capitalization = KeyboardCapitalization.Characters)
+            FormTextField("NIK Pasangan", v(FormKeys.NIK_PASANGAN), { onUpdate(FormKeys.NIK_PASANGAN, it.filter { c -> c.isDigit() }.take(16)) }, keyboardType = KeyboardType.Number, mono = true)
+            FormTextField("Tempat, Tgl Lahir Pasangan", v(FormKeys.TTL_PASANGAN), { onUpdate(FormKeys.TTL_PASANGAN, it) }, placeholder = "Contoh: Bungo, 10-03-1965")
+            FormTextField("Alamat Pasangan (kosongkan jika sama)", v(FormKeys.ALAMAT_PASANGAN), { onUpdate(FormKeys.ALAMAT_PASANGAN, it) }, singleLine = false)
+            FormRupiahField("Penghasilan Pasangan / Bulan", v(FormKeys.PENGHASILAN_PASANGAN), { onUpdate(FormKeys.PENGHASILAN_PASANGAN, it) })
+        }
+
+        SectionCard(
+            title = "Ahli Waris / Kontak Darurat",
+            icon = Icons.Rounded.Person
+        ) {
+            FormTextField("NIK Ahli Waris", v(FormKeys.NIK_AHLI_WARIS), { onUpdate(FormKeys.NIK_AHLI_WARIS, it.filter { c -> c.isDigit() }.take(16)) }, keyboardType = KeyboardType.Number, mono = true)
+            FormTextField("Nama Ahli Waris", v(FormKeys.NAMA_AHLI_WARIS), { onUpdate(FormKeys.NAMA_AHLI_WARIS, it) }, capitalization = KeyboardCapitalization.Characters)
+            FormTextField("Hubungan Keluarga", v(FormKeys.HUBUNGAN_AHLI_WARIS), { onUpdate(FormKeys.HUBUNGAN_AHLI_WARIS, it) }, placeholder = "Anak Kandung / Istri / Suami")
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("No. HP Ahli Waris", v(FormKeys.HP_AW), { onUpdate(FormKeys.HP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
+                FormTextField("Telp Rumah", v(FormKeys.TELP_AW), { onUpdate(FormKeys.TELP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
+            }
+            FormTextField("Alamat Ahli Waris", v(FormKeys.ALAMAT_AHLI_WARIS), { onUpdate(FormKeys.ALAMAT_AHLI_WARIS, it) }, singleLine = false, capitalization = KeyboardCapitalization.Words)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("RT / RW", v(FormKeys.RT_RW_AW), { onUpdate(FormKeys.RT_RW_AW, it) }, modifier = Modifier.weight(0.8f))
+                FormTextField("Kelurahan", v(FormKeys.KEL_AW), { onUpdate(FormKeys.KEL_AW, it) }, modifier = Modifier.weight(1.2f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Kecamatan", v(FormKeys.KEC_AW), { onUpdate(FormKeys.KEC_AW, it) }, modifier = Modifier.weight(1f))
+                FormTextField("Kota / Kab", v(FormKeys.KOTA_AW), { onUpdate(FormKeys.KOTA_AW, it) }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Kode Pos", v(FormKeys.KODE_POS_AW), { onUpdate(FormKeys.KODE_POS_AW, it) }, keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                FormTextField("Tinggal Sejak", v(FormKeys.TINGGAL_SEJAK_AW), { onUpdate(FormKeys.TINGGAL_SEJAK_AW, it) }, modifier = Modifier.weight(1f))
+            }
+        }
+    }
+}
+
+@Composable
+fun StepPinjamanTtu(payload: Map<String, String>, onUpdate: (String, String) -> Unit) {
+    fun v(k: String) = payload[k].orEmpty()
+    val plafonVal = IndoFormat.parseLongSafe(v(FormKeys.PLAFON))
+    val tenorVal = v(FormKeys.JANGKA_WAKTU).toIntOrNull() ?: 0
+    val totalBersih = FormKeys.computeTotalBersihTtu(payload)
+
+    Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
+        SectionCard(
+            title = "Pengajuan Pinjaman & Rekening",
+            icon = Icons.Rounded.AccountBalance
+        ) {
+            FormChipSelector(
+                label = "Jenis Pinjaman",
+                options = JenisPinjaman.entries.map { it.name to it.label },
+                selected = v(FormKeys.JENIS_PINJAMAN),
+                onSelect = { onUpdate(FormKeys.JENIS_PINJAMAN, it) }
+            )
+            val isTakeOver = FormKeys.isTakeOver(payload)
+            val jenisLabel = JenisPinjaman.safeParse(v(FormKeys.JENIS_PINJAMAN)).label
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (isTakeOver) AmberContainer else EmeraldContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = if (isTakeOver) Icons.Rounded.SwapHoriz else Icons.Rounded.CheckCircle,
+                        contentDescription = null,
+                        tint = if (isTakeOver) AmberDraft else EmeraldReady,
+                        modifier = Modifier.size(20.dp)
+                    )
+                    Spacer(Modifier.width(10.dp))
+                    Column {
+                        Text(
+                            text = if (isTakeOver) {
+                                "Wajib 2 Surat Dana Talangan (Dantal)"
+                            } else {
+                                "Formulir Dana Talangan dilewati"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isTakeOver) AmberDraft else EmeraldReady
+                        )
+                        Text(
+                            text = if (isTakeOver) {
+                                "Take Over dari bank lain wajib mengisi Dantal Anggota (FO-BIS-PDV-057) & SPM Dantal (FO-BIS-PDV-056)."
+                            } else {
+                                "Untuk pinjaman $jenisLabel, surat Dantal Anggota & SPM Dantal otomatis di-skip dan tidak dicetak."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = if (isTakeOver) AmberDraft else EmeraldReady
+                        )
+                    }
+                }
+            }
+            FormChipSelector(
+                label = "Tujuan Pinjaman",
+                options = listOf("Konsumsi" to "Konsumsi", "Modal Kerja" to "Modal Kerja", "Investasi" to "Investasi", "Lainnya" to "Lainnya"),
+                selected = v(FormKeys.TUJUAN_PINJAMAN),
+                onSelect = { onUpdate(FormKeys.TUJUAN_PINJAMAN, it) }
+            )
+            if (v(FormKeys.TUJUAN_PINJAMAN).equals("Lainnya", true)) {
+                FormTextField("Sebutkan tujuan lainnya", v(FormKeys.TUJUAN_LAINNYA), { onUpdate(FormKeys.TUJUAN_LAINNYA, it) })
+            }
+            FormRupiahField(
+                label = "Nominal Plafon Pinjaman",
+                rawDigits = v(FormKeys.PLAFON),
+                onDigitsChange = { onUpdate(FormKeys.PLAFON, it) },
+                showTerbilang = true
+            )
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField(
+                    label = "Jangka Waktu",
+                    value = v(FormKeys.JANGKA_WAKTU),
+                    onValueChange = { onUpdate(FormKeys.JANGKA_WAKTU, it.filter { c -> c.isDigit() }.take(3)) },
+                    suffix = "bln",
+                    keyboardType = KeyboardType.Number,
+                    mono = true,
+                    modifier = Modifier.weight(0.75f)
+                )
+                FormRupiahField(
+                    label = "Angsuran / Bulan",
+                    rawDigits = v(FormKeys.ANGSURAN),
+                    onDigitsChange = { onUpdate(FormKeys.ANGSURAN, it) },
+                    modifier = Modifier.weight(1.25f)
+                )
+            }
+            if (plafonVal > 0L && tenorVal > 0) {
+                Button(
+                    onClick = {
+                        val est = IndoFormat.estimateMonthlyInstallment(plafonVal, tenorVal)
+                        onUpdate(FormKeys.ANGSURAN, est.toString())
+                    },
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primaryContainer, contentColor = MaterialTheme.colorScheme.primary),
+                    shape = RoundedCornerShape(10.dp),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text("Hitung Estimasi Angsuran (Flat 14%/th)")
+                }
+            }
+            FormTextField("Nomor Perjanjian Kredit (PK)", v(FormKeys.NO_PK), { onUpdate(FormKeys.NO_PK, it) }, placeholder = "001/PR-PSN/XII/2026", mono = true)
+            FormTextField("No. Rek Simpanan Harian Oren", v(FormKeys.NO_REK_OREN), { onUpdate(FormKeys.NO_REK_OREN, it) }, mono = true)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("No. Keanggotaan", v(FormKeys.NO_ANGGOTA), { onUpdate(FormKeys.NO_ANGGOTA, it) }, mono = true, modifier = Modifier.weight(1f))
+                FormTextField("No. Rek Kredit", v(FormKeys.NO_REK_KREDIT), { onUpdate(FormKeys.NO_REK_KREDIT, it) }, mono = true, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Tgl Mulai", v(FormKeys.TGL_MULAI), { onUpdate(FormKeys.TGL_MULAI, it) }, placeholder = "dd-mm-yyyy", mono = true, modifier = Modifier.weight(1f))
+                FormTextField("Jatuh Tempo", v(FormKeys.TGL_JATUH_TEMPO), { onUpdate(FormKeys.TGL_JATUH_TEMPO, it) }, placeholder = "dd-mm-yyyy", mono = true, modifier = Modifier.weight(1f))
+            }
+            FormChipSelector(
+                label = "Rekening Pencairan",
+                options = listOf("Rekening Milik Sendiri" to "Rek. Sendiri", "Tunai" to "Tunai", "Rekening Pihak Lain" to "Pihak Lain"),
+                selected = v(FormKeys.CARA_PENCAIRAN),
+                onSelect = { onUpdate(FormKeys.CARA_PENCAIRAN, it) }
+            )
+            FormTextField("Bank Penerima Pencairan", v(FormKeys.REK_PENCAIRAN_BANK), { onUpdate(FormKeys.REK_PENCAIRAN_BANK, it) }, placeholder = "KSP NUSANTARA / BANK ...")
+        }
+
+        SectionCard(
+            title = "Rincian Potongan TTU (Landscape A4)",
+            subtitle = "Total Bersih Penerimaan & Terbilang dihitung otomatis.",
+            icon = Icons.Rounded.AccountBalance
+        ) {
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Asuransi", v(FormKeys.TTU_ASURANSI), { onUpdate(FormKeys.TTU_ASURANSI, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Provisi", v(FormKeys.TTU_PROVISI), { onUpdate(FormKeys.TTU_PROVISI, it) }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Angsuran Dimuka", v(FormKeys.TTU_ANGSURAN_DIMUKA), { onUpdate(FormKeys.TTU_ANGSURAN_DIMUKA, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Setoran Pokok", v(FormKeys.TTU_SETORAN_POKOK), { onUpdate(FormKeys.TTU_SETORAN_POKOK, it) }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("SMK", v(FormKeys.TTU_SMK), { onUpdate(FormKeys.TTU_SMK, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Materai", v(FormKeys.TTU_MATERAI), { onUpdate(FormKeys.TTU_MATERAI, it) }, modifier = Modifier.weight(1f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Pelunasan Bank Lain", v(FormKeys.TTU_PELUNASAN_BANK), { onUpdate(FormKeys.TTU_PELUNASAN_BANK, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Top Up Kopnus", v(FormKeys.TTU_TOPUP_KOPNUS), { onUpdate(FormKeys.TTU_TOPUP_KOPNUS, it) }, modifier = Modifier.weight(1f))
+            }
+            FormRupiahField("Blokir Angsuran", v(FormKeys.TTU_BLOKIR_ANGSURAN), { onUpdate(FormKeys.TTU_BLOKIR_ANGSURAN, it) })
+
+            Spacer(Modifier.height(4.dp))
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = EmeraldContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.padding(14.dp)) {
+                    Text(
+                        text = "Total Bersih Diterima Nasabah",
+                        style = MaterialTheme.typography.labelMedium,
+                        color = EmeraldReady
+                    )
+                    Text(
+                        text = IndoFormat.formatRupiahPrefix(totalBersih),
+                        style = MaterialTheme.typography.headlineSmall,
+                        fontFamily = JetBrainsMono,
+                        fontWeight = FontWeight.Bold,
+                        color = EmeraldReady
+                    )
+                    if (totalBersih > 0L) {
+                        Text(
+                            text = IndoFormat.terbilangRupiah(totalBersih),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = EmeraldReady
+                        )
+                    }
+                }
+            }
+        }
+    }
+}

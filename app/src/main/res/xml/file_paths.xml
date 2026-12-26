@@ -6,4 +6,10 @@
     <cache-path
         name="ktp_scans"
         path="ktp_scans/" />
+    <cache-path
+        name="generated_pdfs"
+        path="pdfs/" />
+    <cache-path
+        name="backups"
+        path="backups/" />
 </paths>

@@ -21,6 +21,7 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.FolderOpen
 import androidx.compose.material.icons.rounded.History
@@ -30,6 +31,7 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
@@ -66,6 +68,7 @@ fun HistoryScreen(
     query: String,
     onQueryChange: (String) -> Unit,
     onOpen: (SavedSimulation) -> Unit,
+    onOpenForm: (SavedSimulation) -> Unit = {},
     onDelete: (Long) -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -284,21 +287,35 @@ fun HistoryScreen(
 
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
-                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Button(
                                         onClick = { onOpen(item) },
                                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                                         shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
                                         modifier = Modifier
                                             .height(48.dp)
                                             .testTag("open_saved_${item.id}")
                                     ) {
                                         Icon(Icons.Rounded.FolderOpen, contentDescription = null, modifier = Modifier.size(18.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("Buka Laporan")
+                                        Text("Laporan", maxLines = 1)
                                     }
+                                    OutlinedButton(
+                                        onClick = { onOpenForm(item) },
+                                        shape = RoundedCornerShape(10.dp),
+                                        contentPadding = PaddingValues(horizontal = 12.dp),
+                                        modifier = Modifier
+                                            .height(48.dp)
+                                            .testTag("open_form_saved_${item.id}")
+                                    ) {
+                                        Icon(Icons.Rounded.Assignment, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("Formulir", maxLines = 1)
+                                    }
+                                    Spacer(Modifier.weight(1f))
                                     IconButton(
                                         onClick = { pendingDelete = item },
                                         modifier = Modifier.testTag("delete_saved_${item.id}")

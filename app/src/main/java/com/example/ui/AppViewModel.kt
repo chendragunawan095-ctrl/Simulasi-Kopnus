@@ -26,6 +26,7 @@ import com.example.domain.LocalAccountInfo
 import com.example.domain.PensionType
 import com.example.domain.SavedSimulation
 import com.example.domain.SimulationResult
+import com.example.domain.SimulationToFormMapper
 import com.example.domain.TenorScenario
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -46,6 +47,7 @@ import java.io.FileOutputStream
 enum class AppTab(val label: String) {
     CALCULATOR("Simulasi"),
     REPORT("Laporan"),
+    FORM("Formulir"),
     HISTORY("Riwayat"),
     SETTINGS("Pengaturan")
 }
@@ -74,6 +76,9 @@ data class MainUiState(
     val isScanningKtp: Boolean = false,
     val showKtpCamera: Boolean = false,
     val ktpReviewResult: KtpScanResult? = null,
+    val lastKtpNik: String? = null,
+    val lastKtpName: String = "",
+    val pendingFormPrefill: Map<String, String>? = null,
     val showTenorComparison: Boolean = false,
     val comparisonScenarios: List<TenorScenario> = emptyList()
 )
@@ -561,10 +566,13 @@ class AppViewModel(
     }
 
     fun applyKtpResult(name: String, birthDateIso: String) {
+        val currentScan = _uiState.value.ktpReviewResult
         _uiState.update { state ->
             state.copy(
                 ktpReviewResult = null,
                 latestResult = null,
+                lastKtpNik = currentScan?.nik ?: state.lastKtpNik,
+                lastKtpName = if (name.isNotBlank()) name else state.lastKtpName,
                 form = state.form.copy(
                     customerName = if (name.isNotBlank()) name else state.form.customerName,
                     birthDateIso = if (birthDateIso.isNotBlank()) birthDateIso else state.form.birthDateIso
@@ -572,6 +580,39 @@ class AppViewModel(
             )
         }
         emitMessage("Data e-KTP berhasil diisi ke formulir.")
+    }
+
+    fun openFormFromCurrentSimulation() {
+        val result = _uiState.value.latestResult ?: run {
+            emitMessage("Hitung simulasi terlebih dahulu.")
+            return
+        }
+        openFormWithSimulation(result)
+    }
+
+    fun openFormWithSimulation(result: SimulationResult) {
+        val state = _uiState.value
+        val matchingNik = if (
+            !state.lastKtpNik.isNullOrBlank() &&
+            state.lastKtpName.isNotBlank() &&
+            state.lastKtpName.equals(result.customerName, ignoreCase = true)
+        ) state.lastKtpNik else null
+        val prefill = SimulationToFormMapper.toFormPayload(
+            result = result,
+            aoProfile = aoProfile.value,
+            scannedNik = matchingNik
+        )
+        _uiState.update {
+            it.copy(
+                pendingFormPrefill = prefill,
+                activeTab = AppTab.FORM
+            )
+        }
+        emitMessage("Data simulasi diteruskan ke formulir pengajuan.")
+    }
+
+    fun consumePendingFormPrefill() {
+        _uiState.update { it.copy(pendingFormPrefill = null) }
     }
 
     fun dismissKtpReview() {

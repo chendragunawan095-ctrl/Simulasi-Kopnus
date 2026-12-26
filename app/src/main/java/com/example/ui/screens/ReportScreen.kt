@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.Description
@@ -75,6 +76,7 @@ fun ReportScreen(
     onSavePdf: () -> Unit,
     onSharePdf: () -> Unit,
     onShareWhatsApp: () -> Unit,
+    onContinueToForm: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     if (result == null) {
@@ -306,6 +308,31 @@ fun ReportScreen(
                         ) {
                             Text("Kirim WhatsApp", maxLines = 1)
                         }
+                    }
+                    Button(
+                        onClick = onContinueToForm,
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KopNavyDark,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("continue_to_form_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Assignment,
+                            contentDescription = null,
+                            tint = KopOrangeGlow,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            text = "Lanjut ke Formulir Pengajuan (14 PDF)",
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1
+                        )
                     }
                 }
             }

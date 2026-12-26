@@ -31,10 +31,12 @@ import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
+import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Calculate
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
@@ -56,7 +58,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.setValue
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -71,6 +77,9 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppDatabase
 import com.example.data.LoanRepository
 import com.example.data.PreferencesRepository
+import com.example.form.ui.FormHostScreen
+import com.example.form.ui.FormSubScreen
+import com.example.form.ui.rememberKopnusFormViewModel
 import com.example.ui.AppTab
 import com.example.ui.AppViewModel
 import com.example.ui.components.AuthGateScreen
@@ -132,10 +141,22 @@ private fun KopnusposApp(
     val adminRatePercent by viewModel.adminRatePercent.collectAsStateWithLifecycle()
     val filteredHistory by viewModel.filteredHistory.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
+    val coroutineScope = rememberCoroutineScope()
+    val formVm = rememberKopnusFormViewModel()
+    var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbar.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(uiState.pendingFormPrefill) {
+        val prefill = uiState.pendingFormPrefill
+        if (prefill != null) {
+            formVm.startNewApplicationWithPrefill(prefill)
+            formSubScreen = FormSubScreen.WIZARD
+            viewModel.consumePendingFormPrefill()
         }
     }
 
@@ -183,20 +204,24 @@ private fun KopnusposApp(
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
         val useRail = maxWidth >= 700.dp
+        val inFormTab = uiState.activeTab == AppTab.FORM
+        val inFormSubpage = inFormTab && formSubScreen != FormSubScreen.HOME
 
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                KopnusposTopBar(
-                    activeTab = uiState.activeTab,
-                    darkMode = darkMode,
-                    onToggleTheme = { viewModel.toggleDarkMode(!darkMode) },
-                    onLogoutClick = { viewModel.setLogoutConfirmVisible(true) }
-                )
+                if (!inFormTab) {
+                    KopnusposTopBar(
+                        activeTab = uiState.activeTab,
+                        darkMode = darkMode,
+                        onToggleTheme = { viewModel.toggleDarkMode(!darkMode) },
+                        onLogoutClick = { viewModel.setLogoutConfirmVisible(true) }
+                    )
+                }
             },
             bottomBar = {
-                if (!useRail) {
+                if (!useRail && !inFormSubpage) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant,
@@ -244,7 +269,7 @@ private fun KopnusposApp(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail) {
+                if (useRail && !inFormSubpage) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
@@ -306,13 +331,24 @@ private fun KopnusposApp(
                             onSave = viewModel::saveCurrentSimulation,
                             onSavePdf = { viewModel.exportPdf(context, share = false) },
                             onSharePdf = { viewModel.exportPdf(context, share = true) },
-                            onShareWhatsApp = { viewModel.shareWhatsApp(context) }
+                            onShareWhatsApp = { viewModel.shareWhatsApp(context) },
+                            onContinueToForm = viewModel::openFormFromCurrentSimulation
+                        )
+                        AppTab.FORM -> FormHostScreen(
+                            vm = formVm,
+                            darkMode = darkMode,
+                            currentSubScreen = formSubScreen,
+                            onSubScreenChange = { formSubScreen = it },
+                            onShowMessage = { msg ->
+                                coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                            }
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             items = filteredHistory,
                             query = uiState.historyQuery,
                             onQueryChange = viewModel::updateHistoryQuery,
                             onOpen = viewModel::openSavedSimulation,
+                            onOpenForm = { saved -> viewModel.openFormWithSimulation(saved.result) },
                             onDelete = viewModel::deleteSavedSimulation
                         )
                         AppTab.SETTINGS -> SettingsScreen(
@@ -464,6 +500,7 @@ private fun KopnusposTopBar(
                         text = when (activeTab) {
                             AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
                             AppTab.REPORT -> "Pratinjau Laporan Resmi"
+                            AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
                             AppTab.HISTORY -> "Arsip Simulasi Lokal"
                             AppTab.SETTINGS -> "Profil AO & Pengaturan"
                         },
@@ -522,6 +559,7 @@ private fun KopnusposTopBar(
 private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.CALCULATOR -> if (selected) Icons.Rounded.Calculate else Icons.Outlined.Calculate
     AppTab.REPORT -> if (selected) Icons.Rounded.Description else Icons.Outlined.Description
+    AppTab.FORM -> if (selected) Icons.Rounded.Assignment else Icons.Outlined.Assignment
     AppTab.HISTORY -> if (selected) Icons.Rounded.History else Icons.Outlined.History
     AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
 }

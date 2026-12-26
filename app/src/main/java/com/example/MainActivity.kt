@@ -30,6 +30,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Calculate
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
@@ -138,14 +139,10 @@ private fun KopnusposApp(
         }
     }
 
-    // Show local AO Auth Gate when locked (either account exists or user tapped "Atur Kunci")
+    // Show local AO Auth Gate when locked (either account exists or user tapped Log Out / "Atur Kunci")
     if (!uiState.isUnlocked) {
         BackHandler {
-            if (!accountInfo.hasAccount) {
-                viewModel.dismissRecoveryCard()
-            } else {
-                viewModel.setExitConfirmVisible(true)
-            }
+            viewModel.setExitConfirmVisible(true)
         }
         AuthGateScreen(
             accountInfo = accountInfo,
@@ -157,14 +154,17 @@ private fun KopnusposApp(
             onRecover = viewModel::recoverPassword,
             onSaveRecoveryCard = viewModel::saveRecoveryCard,
             onDismissRecoveryCard = viewModel::dismissRecoveryCard,
+            onContinueWithoutAccount = viewModel::dismissRecoveryCard,
+            onExitApp = { viewModel.setExitConfirmVisible(true) },
             onClearError = viewModel::clearAuthError
         )
         if (uiState.showExitConfirm) {
             ConfirmActionDialog(
                 title = "Keluar dari Aplikasi?",
-                message = "Anda akan menutup aplikasi Simulasi Kopnuspos.",
+                message = "Anda akan menutup aplikasi Simulasi Kredit Kopnus.",
                 confirmLabel = "Keluar",
-                dismissLabel = "Kembali",
+                dismissLabel = "Batal",
+                isDestructive = true,
                 onConfirm = onFinishApp,
                 onDismiss = { viewModel.setExitConfirmVisible(false) }
             )
@@ -172,9 +172,13 @@ private fun KopnusposApp(
         return
     }
 
-    // Back navigation returns to Calculator tab from sub-tabs
-    BackHandler(enabled = uiState.activeTab != AppTab.CALCULATOR) {
-        viewModel.selectTab(AppTab.CALCULATOR)
+    // Intercept ALL back presses inside the app so users never exit accidentally
+    BackHandler(enabled = true) {
+        if (uiState.activeTab != AppTab.CALCULATOR) {
+            viewModel.selectTab(AppTab.CALCULATOR)
+        } else {
+            viewModel.notifyUseLogoutToExit()
+        }
     }
 
     BoxWithConstraints(modifier = Modifier.fillMaxSize()) {
@@ -187,7 +191,8 @@ private fun KopnusposApp(
                 KopnusposTopBar(
                     activeTab = uiState.activeTab,
                     darkMode = darkMode,
-                    onToggleTheme = { viewModel.toggleDarkMode(!darkMode) }
+                    onToggleTheme = { viewModel.toggleDarkMode(!darkMode) },
+                    onLogoutClick = { viewModel.setLogoutConfirmVisible(true) }
                 )
             },
             bottomBar = {
@@ -348,6 +353,17 @@ private fun KopnusposApp(
         )
     }
 
+    if (uiState.showLogoutConfirm) {
+        ConfirmActionDialog(
+            title = "Log Out ke Halaman Login?",
+            message = "Anda akan keluar ke halaman login. Data simulasi yang sudah disimpan tetap aman di perangkat.",
+            confirmLabel = "Log Out",
+            dismissLabel = "Batal",
+            onConfirm = viewModel::confirmLogout,
+            onDismiss = { viewModel.setLogoutConfirmVisible(false) }
+        )
+    }
+
     if (uiState.showInsuranceMaster) {
         InsuranceMasterDialog(
             initialTables = insuranceTables,
@@ -392,7 +408,8 @@ private fun KopnusposApp(
 private fun KopnusposTopBar(
     activeTab: AppTab,
     darkMode: Boolean,
-    onToggleTheme: () -> Unit
+    onToggleTheme: () -> Unit,
+    onLogoutClick: () -> Unit
 ) {
     Box(
         modifier = Modifier
@@ -456,18 +473,36 @@ private fun KopnusposTopBar(
                     )
                 }
                 Spacer(Modifier.width(8.dp))
-                IconButton(
-                    onClick = onToggleTheme,
-                    modifier = Modifier
-                        .clip(CircleShape)
-                        .background(Color.White.copy(alpha = 0.14f))
-                        .testTag("top_bar_theme_button")
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
-                        contentDescription = if (darkMode) "Ganti ke mode terang" else "Ganti ke mode gelap",
-                        tint = KopOrangeGlow
-                    )
+                    IconButton(
+                        onClick = onToggleTheme,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .testTag("top_bar_theme_button")
+                    ) {
+                        Icon(
+                            imageVector = if (darkMode) Icons.Rounded.LightMode else Icons.Rounded.DarkMode,
+                            contentDescription = if (darkMode) "Ganti ke mode terang" else "Ganti ke mode gelap",
+                            tint = KopOrangeGlow
+                        )
+                    }
+                    IconButton(
+                        onClick = onLogoutClick,
+                        modifier = Modifier
+                            .clip(CircleShape)
+                            .background(Color.White.copy(alpha = 0.14f))
+                            .testTag("top_bar_logout_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.Logout,
+                            contentDescription = "Log Out ke halaman login",
+                            tint = Color.White
+                        )
+                    }
                 }
             }
             Box(

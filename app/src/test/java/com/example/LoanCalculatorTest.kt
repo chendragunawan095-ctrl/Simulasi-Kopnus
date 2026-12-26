@@ -200,5 +200,23 @@ class LoanCalculatorTest {
         assertEquals(3_000_000.0, resLow.adminAmount, 0.01)
         assertTrue(LoanCalculator.buildWhatsAppMessage(resLow).contains("Administrasi (3%)"))
     }
+
+    @Test
+    fun computeMoneyCursorOffset_keepsCursorAfterTypedDigits() {
+        // Empty input
+        assertEquals(0, LoanCalculator.computeMoneyCursorOffset("", 0))
+        assertEquals(0, LoanCalculator.computeMoneyCursorOffset("", 1))
+        // First digit typed: "Rp. 1" -> cursor right after '1' (index 5)
+        assertEquals(5, LoanCalculator.computeMoneyCursorOffset("Rp. 1", 1))
+        // Second digit typed: "Rp. 15" -> cursor right after '5' (index 6)
+        assertEquals(6, LoanCalculator.computeMoneyCursorOffset("Rp. 15", 2))
+        // Typing 4th digit adds dot separator: "Rp. 1.500" -> cursor at end (index 9)
+        assertEquals(9, LoanCalculator.computeMoneyCursorOffset("Rp. 1.500", 4))
+        // Inserting digit in the middle: "Rp. 12.500" with 2 digits before cursor -> index 6 (right after '2')
+        assertEquals(6, LoanCalculator.computeMoneyCursorOffset("Rp. 12.500", 2))
+        // Deleting all digits before cursor on non-empty string places cursor right after "Rp. " (index 4)
+        assertEquals(4, LoanCalculator.computeMoneyCursorOffset("Rp. 500", 0))
+    }
 }
+
 

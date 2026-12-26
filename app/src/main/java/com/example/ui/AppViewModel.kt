@@ -64,6 +64,7 @@ data class MainUiState(
     val dialog: AlertDialogState? = null,
     val showInsuranceMaster: Boolean = false,
     val showResetConfirm: Boolean = false,
+    val showLogoutConfirm: Boolean = false,
     val showExitConfirm: Boolean = false,
     val isUnlocked: Boolean = true,
     val authRecoveryCode: String? = null,
@@ -652,6 +653,18 @@ class AppViewModel(
 
     fun lockApp() {
         _uiState.update { it.copy(isUnlocked = false, authError = "") }
+    }
+
+    fun setLogoutConfirmVisible(visible: Boolean) {
+        _uiState.update { it.copy(showLogoutConfirm = visible) }
+    }
+
+    fun confirmLogout() {
+        _uiState.update { it.copy(showLogoutConfirm = false, isUnlocked = false, authError = "") }
+    }
+
+    fun notifyUseLogoutToExit() {
+        emitMessage("Tekan tombol Log Out di pojok kanan atas untuk ke halaman login.")
     }
 
     fun setExitConfirmVisible(visible: Boolean) {

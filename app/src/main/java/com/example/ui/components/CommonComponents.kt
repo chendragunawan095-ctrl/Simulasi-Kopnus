@@ -33,6 +33,10 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -40,8 +44,10 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextRange
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import com.example.domain.LoanCalculator
@@ -113,12 +119,33 @@ fun MoneyInputField(
     modifier: Modifier = Modifier
 ) {
     val formatted = LoanCalculator.formatInputMoney(digits)
+    var fieldValue by remember {
+        mutableStateOf(TextFieldValue(text = formatted, selection = TextRange(formatted.length)))
+    }
+    // Keep internal TextFieldValue in sync when external code updates digits (e.g. Reset, Max Plafond, open history)
+    if (LoanCalculator.extractDigits(fieldValue.text) != digits || fieldValue.text != formatted) {
+        fieldValue = TextFieldValue(text = formatted, selection = TextRange(formatted.length))
+    }
+
     Column(modifier = modifier) {
         OutlinedTextField(
-            value = formatted,
-            onValueChange = { raw ->
-                val clean = LoanCalculator.extractDigits(raw).take(14)
-                onDigitsChange(clean)
+            value = fieldValue,
+            onValueChange = { incoming ->
+                val safeCursor = incoming.selection.start.coerceIn(0, incoming.text.length)
+                val digitsBeforeCursor = incoming.text.take(safeCursor).count { it.isDigit() }
+                val clean = LoanCalculator.extractDigits(incoming.text).take(14)
+                val nextFormatted = LoanCalculator.formatInputMoney(clean)
+                val nextCursor = LoanCalculator.computeMoneyCursorOffset(
+                    formatted = nextFormatted,
+                    digitsBeforeCursor = digitsBeforeCursor.coerceAtMost(clean.length)
+                )
+                fieldValue = TextFieldValue(
+                    text = nextFormatted,
+                    selection = TextRange(nextCursor)
+                )
+                if (clean != digits) {
+                    onDigitsChange(clean)
+                }
             },
             label = { Text(label) },
             placeholder = { Text(placeholder) },

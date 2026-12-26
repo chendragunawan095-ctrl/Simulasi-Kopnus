@@ -79,6 +79,27 @@ object LoanCalculator {
 
     fun extractDigits(raw: String): String = raw.filter { it.isDigit() }
 
+    /**
+     * Maps a count of digits before the cursor back to its exact character index
+     * inside a formatted Rupiah string such as "Rp. 1.250.000".
+     */
+    fun computeMoneyCursorOffset(formatted: String, digitsBeforeCursor: Int): Int {
+        if (formatted.isEmpty() || digitsBeforeCursor <= 0) return if (formatted.isEmpty()) 0 else {
+            // Even when digitsBeforeCursor == 0 on a non-empty money field, place cursor right after "Rp. "
+            formatted.indexOfFirst { it.isDigit() }.takeIf { it >= 0 } ?: 0
+        }
+        var seen = 0
+        for (i in formatted.indices) {
+            if (formatted[i].isDigit()) {
+                seen++
+                if (seen == digitsBeforeCursor) {
+                    return i + 1
+                }
+            }
+        }
+        return formatted.length
+    }
+
     fun parseMoney(digitsOrFormatted: String): Double? {
         val clean = extractDigits(digitsOrFormatted)
         if (clean.isEmpty()) return null

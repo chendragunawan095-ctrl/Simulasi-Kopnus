@@ -1,5 +1,6 @@
 package com.example.ui.components
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
@@ -12,13 +13,16 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
 import androidx.compose.material3.Button
@@ -68,6 +72,8 @@ fun AuthGateScreen(
     onRecover: (String, String, String) -> Unit,
     onSaveRecoveryCard: (String, String) -> Unit,
     onDismissRecoveryCard: () -> Unit,
+    onContinueWithoutAccount: () -> Unit,
+    onExitApp: () -> Unit,
     onClearError: () -> Unit
 ) {
     var mode by remember(accountInfo.hasAccount) {
@@ -319,6 +325,36 @@ fun AuthGateScreen(
                                     Text("Kembali ke Login")
                                 }
                             }
+                        }
+
+                        if (!accountInfo.hasAccount) {
+                            TextButton(
+                                onClick = onContinueWithoutAccount,
+                                modifier = Modifier
+                                    .align(Alignment.CenterHorizontally)
+                                    .testTag("auth_skip_register_button")
+                            ) {
+                                Text("Lanjut Tanpa Password")
+                            }
+                        }
+
+                        OutlinedButton(
+                            onClick = onExitApp,
+                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
+                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("auth_exit_app_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.PowerSettingsNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Keluar dari Aplikasi", fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -1,4 +1,4 @@
-name: Build APK Simulasi Kredit Kopnus
+name: Build APK Kopnus Credit Assistant
 
 on:
   push:
@@ -70,21 +70,21 @@ jobs:
             else
               gradle :app:assembleRelease --no-daemon
             fi
-            cp app/build/outputs/apk/release/app-release.apk Simulasi-Kredit-Kopnus.apk
+            cp app/build/outputs/apk/release/app-release.apk Kopnus-Credit-Assistant.apk
           else
             if [ -f ./gradlew ]; then
               ./gradlew :app:assembleDebug --no-daemon
             else
               gradle :app:assembleDebug --no-daemon
             fi
-            cp app/build/outputs/apk/debug/app-debug.apk Simulasi-Kredit-Kopnus.apk
+            cp app/build/outputs/apk/debug/app-debug.apk Kopnus-Credit-Assistant.apk
           fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: Simulasi-Kredit-Kopnus-APK
-          path: Simulasi-Kredit-Kopnus.apk
+          name: Kopnus-Credit-Assistant-APK
+          path: Kopnus-Credit-Assistant.apk
           if-no-files-found: error
           retention-days: 30
 
@@ -93,10 +93,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh release view latest >/dev/null 2>&1; then
-            gh release upload latest Simulasi-Kredit-Kopnus.apk --clobber
+            gh release edit latest --title "Kopnus Credit Assistant (Latest APK)" --notes "APK otomatis terbaru — ketuk Kopnus-Credit-Assistant.apk untuk mengunduh langsung ke HP."
+            gh release upload latest Kopnus-Credit-Assistant.apk --clobber
           else
-            gh release create latest Simulasi-Kredit-Kopnus.apk \
+            gh release create latest Kopnus-Credit-Assistant.apk \
               --target "${GITHUB_SHA}" \
-              --title "Simulasi Kredit Kopnus (Latest APK)" \
-              --notes "APK otomatis terbaru — ketuk Simulasi-Kredit-Kopnus.apk untuk mengunduh langsung ke HP."
+              --title "Kopnus Credit Assistant (Latest APK)" \
+              --notes "APK otomatis terbaru — ketuk Kopnus-Credit-Assistant.apk untuk mengunduh langsung ke HP."
           fi

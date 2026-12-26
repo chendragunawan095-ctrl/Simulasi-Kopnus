@@ -1,6 +1,6 @@
 {
-  "name": "Simulasi Kredit Kopnus",
-  "description": "Simulasi pinjaman pensiunan Kopnuspos mode lokal Android dengan perhitungan otomatis, tabel asuransi, tanda tangan AO, QR code, dan ekspor PDF.",
+  "name": "Kopnus Credit Assistant",
+  "description": "Asisten kredit pensiunan Kopnuspos offline terpadu: simulasi pinjaman, tabel asuransi, scan e-KTP, 14 formulir pengajuan PDF A4, tanda tangan digital, QR code, dan riwayat lokal.",
   "requestFramePermissions": [],
   "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
 }

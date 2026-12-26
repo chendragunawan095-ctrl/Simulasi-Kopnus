@@ -182,7 +182,7 @@ private fun KopnusposApp(
         if (uiState.showExitConfirm) {
             ConfirmActionDialog(
                 title = "Keluar dari Aplikasi?",
-                message = "Anda akan menutup aplikasi Simulasi Kredit Kopnus.",
+                message = "Anda akan menutup aplikasi Kopnus Credit Assistant.",
                 confirmLabel = "Keluar",
                 dismissLabel = "Batal",
                 isDestructive = true,

@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Simulasi Kredit Kopnus"
+rootProject.name = "Kopnus Credit Assistant"
 
 include(":app")

@@ -6,7 +6,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build-apk:
@@ -70,20 +70,33 @@ jobs:
             else
               gradle :app:assembleRelease --no-daemon
             fi
-            cp app/build/outputs/apk/release/app-release.apk Simulasi-Kredit-Kopnus-release.apk
+            cp app/build/outputs/apk/release/app-release.apk Simulasi-Kredit-Kopnus.apk
           else
             if [ -f ./gradlew ]; then
               ./gradlew :app:assembleDebug --no-daemon
             else
               gradle :app:assembleDebug --no-daemon
             fi
-            cp app/build/outputs/apk/debug/app-debug.apk Simulasi-Kredit-Kopnus-signed.apk
+            cp app/build/outputs/apk/debug/app-debug.apk Simulasi-Kredit-Kopnus.apk
           fi
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
           name: Simulasi-Kredit-Kopnus-APK
-          path: Simulasi-Kredit-Kopnus-*.apk
+          path: Simulasi-Kredit-Kopnus.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish direct APK to GitHub Releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          if gh release view latest >/dev/null 2>&1; then
+            gh release upload latest Simulasi-Kredit-Kopnus.apk --clobber
+          else
+            gh release create latest Simulasi-Kredit-Kopnus.apk \
+              --target "${GITHUB_SHA}" \
+              --title "Simulasi Kredit Kopnus (Latest APK)" \
+              --notes "APK otomatis terbaru — ketuk Simulasi-Kredit-Kopnus.apk untuk mengunduh langsung ke HP."
+          fi

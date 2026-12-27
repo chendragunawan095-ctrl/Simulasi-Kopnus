@@ -376,7 +376,7 @@ fun ReportScreen(
                                     color = KopNavy
                                 )
                                 Text(
-                                    text = LoanCalculator.formatDateDisplay(result.printDateIso),
+                                    text = LoanCalculator.formatDateDisplay(result.printDateIso).uppercase(),
                                     fontSize = 11.sp,
                                     fontStyle = FontStyle.Italic,
                                     color = Color(0xFF4F5D73),
@@ -427,7 +427,7 @@ fun ReportScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Potongan Biaya",
+                                text = "POTONGAN BIAYA",
                                 fontSize = 12.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = KopNavy,
@@ -512,7 +512,7 @@ fun ReportScreen(
                                 verticalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
                                 Text(
-                                    text = "Keterangan:",
+                                    text = "KETERANGAN:",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     fontStyle = FontStyle.Italic,
@@ -520,7 +520,7 @@ fun ReportScreen(
                                 )
                                 LoanCalculator.REPORT_NOTES.forEach { line ->
                                     Text(
-                                        text = line,
+                                        text = line.uppercase(),
                                         fontSize = 10.sp,
                                         lineHeight = 14.sp,
                                         fontStyle = FontStyle.Italic,
@@ -548,7 +548,7 @@ fun ReportScreen(
                                 )
                                 Spacer(Modifier.height(48.dp))
                                 Text(
-                                    text = result.customerName.ifBlank { "(................)" },
+                                    text = result.customerName.ifBlank { "(................)" }.uppercase(),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     textDecoration = TextDecoration.Underline,
@@ -556,7 +556,7 @@ fun ReportScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "HP: ${result.phone.ifBlank { "-" }}",
+                                    text = "HP: ${result.phone.ifBlank { "-" }.uppercase()}",
                                     fontSize = 10.sp,
                                     color = Color(0xFF475569)
                                 )
@@ -586,7 +586,7 @@ fun ReportScreen(
                                     Spacer(Modifier.height(48.dp))
                                 }
                                 Text(
-                                    text = result.officerName.ifBlank { "(................)" },
+                                    text = result.officerName.ifBlank { "(................)" }.uppercase(),
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Bold,
                                     textDecoration = TextDecoration.Underline,
@@ -594,7 +594,7 @@ fun ReportScreen(
                                     textAlign = TextAlign.Center
                                 )
                                 Text(
-                                    text = "HP: ${aoProfile.phone.ifBlank { "-" }}",
+                                    text = "HP: ${aoProfile.phone.ifBlank { "-" }.uppercase()}",
                                     fontSize = 10.sp,
                                     color = Color(0xFF475569)
                                 )
@@ -614,7 +614,7 @@ fun ReportScreen(
                                 modifier = Modifier.size(72.dp)
                             )
                             Text(
-                                text = "Referensi simulasi lokal — bukan verifikasi online.\nPastikan hasil akhir diverifikasi dengan ketentuan resmi Kopnuspos.",
+                                text = "REFERENSI SIMULASI LOKAL — BUKAN VERIFIKASI ONLINE.\nPASTIKAN HASIL AKHIR DIVERIFIKASI DENGAN KETENTUAN RESMI KOPNUSPOS.",
                                 fontSize = 10.sp,
                                 lineHeight = 14.sp,
                                 color = Color(0xFF475569)
@@ -644,7 +644,7 @@ private fun ReportRow(
         verticalAlignment = Alignment.Top
     ) {
         Text(
-            text = label,
+            text = label.uppercase(),
             fontSize = 12.sp,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
             color = if (bold) KopNavy else Color(0xFF334155),
@@ -657,7 +657,7 @@ private fun ReportRow(
             modifier = Modifier.padding(horizontal = 4.dp)
         )
         Text(
-            text = value,
+            text = value.uppercase(),
             fontSize = 12.sp,
             fontFamily = if (mono) JetBrainsMono else null,
             fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,

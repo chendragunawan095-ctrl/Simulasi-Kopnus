@@ -298,51 +298,124 @@ fun PdfPreviewScreen(
                         shadowElevation = 8.dp,
                         color = MaterialTheme.colorScheme.surface
                     ) {
-                        Row(
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .navigationBarsPadding()
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
-                                onClick = {
-                                    PdfPrintHelper.sharePdf(
-                                        context,
-                                        bundle.file,
-                                        "Formulir Kopnuspos - $customerName"
-                                    )
-                                },
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .height(50.dp)
-                                    .testTag("share_pdf_button")
-                            ) {
-                                Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Bagikan PDF")
+                            if (activeMeta?.isLandscape == true && totalPages > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                ) {
+                                    OutlinedButton(
+                                        onClick = {
+                                            val single = PdfPrintHelper.extractSinglePagePdf(
+                                                context = context,
+                                                sourcePdf = bundle.file,
+                                                pageIndex = safePageIdx,
+                                                outFileName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}"
+                                            )
+                                            if (single != null) {
+                                                PdfPrintHelper.sharePdf(
+                                                    context,
+                                                    single,
+                                                    "TTU LANDSCAPE - ${customerName.uppercase()}"
+                                                )
+                                            }
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("share_ttu_landscape_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("SHARE TTU A4", maxLines = 1)
+                                    }
+                                    Button(
+                                        onClick = {
+                                            val single = PdfPrintHelper.extractSinglePagePdf(
+                                                context = context,
+                                                sourcePdf = bundle.file,
+                                                pageIndex = safePageIdx,
+                                                outFileName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}"
+                                            )
+                                            if (single != null) {
+                                                onMarkPrinted()
+                                                PdfPrintHelper.printA4Pdf(
+                                                    context = context,
+                                                    pdfFile = single,
+                                                    jobName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}",
+                                                    forceLandscape = true
+                                                )
+                                            }
+                                        },
+                                        colors = ButtonDefaults.buttonColors(containerColor = KopnusNavy, contentColor = Color.White),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .height(48.dp)
+                                            .testTag("print_ttu_landscape_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("CETAK TTU LANDSCAPE", maxLines = 1)
+                                    }
+                                }
                             }
-
-                            Button(
-                                onClick = {
-                                    onMarkPrinted()
-                                    PdfPrintHelper.printA4Pdf(
-                                        context,
-                                        bundle.file,
-                                        "Kopnuspos_${customerName.ifBlank { "Nasabah" }}"
-                                    )
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .weight(1.3f)
-                                    .height(50.dp)
-                                    .testTag("print_all_a4_button")
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(10.dp)
                             ) {
-                                Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Cetak Semua ($totalPages hal)")
+                                OutlinedButton(
+                                    onClick = {
+                                        PdfPrintHelper.sharePdf(
+                                            context,
+                                            bundle.file,
+                                            "FORMULIR KOPNUSPOS - ${customerName.uppercase()}"
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .height(50.dp)
+                                        .testTag("share_pdf_button")
+                                ) {
+                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text("BAGIKAN PDF", maxLines = 1)
+                                }
+
+                                val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
+                                Button(
+                                    onClick = {
+                                        onMarkPrinted()
+                                        PdfPrintHelper.printA4Pdf(
+                                            context,
+                                            bundle.file,
+                                            "KOPNUSPOS_${customerName.ifBlank { "NASABAH" }.uppercase()}",
+                                            forceLandscape = allLandscape
+                                        )
+                                    },
+                                    colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .height(50.dp)
+                                        .testTag("print_all_a4_button")
+                                ) {
+                                    Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(6.dp))
+                                    Text(
+                                        if (allLandscape && totalPages == 1) "CETAK TTU LANDSCAPE"
+                                        else "CETAK SEMUA ($totalPages HAL)",
+                                        maxLines = 1
+                                    )
+                                }
                             }
                         }
                     }

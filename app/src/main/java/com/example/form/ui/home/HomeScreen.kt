@@ -263,9 +263,9 @@ fun HomeScreen(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant)
                 ) {
                     OutlinedTextField(
-                        value = searchQuery,
-                        onValueChange = { searchQuery = it },
-                        placeholder = { Text("Cari nama nasabah, NIK, atau Nopen…") },
+                        value = searchQuery.uppercase(),
+                        onValueChange = { searchQuery = it.uppercase() },
+                        placeholder = { Text("CARI NAMA NASABAH, NIK, ATAU NOPEN…") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null, tint = KopnusNavy) },
                         trailingIcon = {
                             if (searchQuery.isNotBlank()) {

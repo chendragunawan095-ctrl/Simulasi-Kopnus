@@ -42,15 +42,17 @@ object FormDrawersExtra {
             sizePt = 7.8f
         )
 
-        // Comparison Table
-        val rowY = mapOf(
-            "KTP" to 0.303f,
-            "KK" to 0.336f,
-            "SK" to 0.369f,
-            "KARIP" to 0.402f,
-            "SLIP" to 0.435f,
-            "APLIKASI" to 0.468f,
-            "IBU" to 0.501f
+        // Comparison Table — exact measured grid bounds from assets/forms/beda_identitas.pdf
+        // Columns: Nama [0.2004..0.3480], TTL [0.3480..0.4923], TTD [0.4923..0.6254],
+        //          Alamat [0.6254..0.8343], Keterangan [0.8343..0.9319]
+        val rowBounds = listOf(
+            Triple("KTP", 0.2791f, 0.3156f),
+            Triple("KK", 0.3156f, 0.3492f),
+            Triple("SK", 0.3492f, 0.3823f),
+            Triple("KARIP", 0.3823f, 0.4148f),
+            Triple("SLIP", 0.4148f, 0.4501f),
+            Triple("APLIKASI", 0.4501f, 0.4832f),
+            Triple("IBU", 0.4832f, 0.5157f)
         )
         val selectedDocs = ctx.get(e.BEDA_ID_DOCS)
             .split(",")
@@ -58,22 +60,80 @@ object FormDrawersExtra {
             .filter { it.isNotBlank() }
             .toSet()
 
-        rowY.forEach { (doc, y) ->
+        rowBounds.forEach { (doc, topN, bottomN) ->
             val nama = ctx.get(e.bedaNama(doc))
             val ttl = ctx.get(e.bedaTtl(doc))
             val ttd = ctx.get(e.bedaTtd(doc))
             val alamat = ctx.get(e.bedaAlamat(doc))
             val ket = ctx.get(e.bedaKet(doc))
             if (doc in selectedDocs || listOf(nama, ttl, ttd, alamat, ket).any { it.isNotBlank() }) {
-                ctx.drawWrapped(nama, 0.205f, y - 0.004f, maxWidthN = 0.140f, lineHeightN = 0.012f, maxLines = 2, sizePt = 6.8f)
-                ctx.drawWrapped(ttl, 0.354f, y - 0.004f, maxWidthN = 0.140f, lineHeightN = 0.012f, maxLines = 2, sizePt = 6.8f)
+                ctx.drawWrappedInBox(
+                    text = nama,
+                    leftN = 0.2004f,
+                    topN = topN,
+                    rightN = 0.3480f,
+                    bottomN = bottomN,
+                    padXN = 0.006f,
+                    padYN = 0.0025f,
+                    maxLines = 2,
+                    sizePt = 6.8f
+                )
+                ctx.drawWrappedInBox(
+                    text = ttl,
+                    leftN = 0.3480f,
+                    topN = topN,
+                    rightN = 0.4923f,
+                    bottomN = bottomN,
+                    padXN = 0.006f,
+                    padYN = 0.0025f,
+                    maxLines = 2,
+                    sizePt = 6.8f
+                )
                 if (ttd.isNotBlank()) {
-                    ctx.drawWrapped(ttd, 0.504f, y - 0.004f, maxWidthN = 0.095f, lineHeightN = 0.012f, maxLines = 2, sizePt = 6.8f)
+                    ctx.drawWrappedInBox(
+                        text = ttd,
+                        leftN = 0.4923f,
+                        topN = topN,
+                        rightN = 0.6254f,
+                        bottomN = bottomN,
+                        padXN = 0.006f,
+                        padYN = 0.0025f,
+                        maxLines = 2,
+                        sizePt = 6.8f
+                    )
                 } else {
-                    ctx.drawSignatureBox(k.SIG_NASABAH, 0.506f, y - 0.015f, 0.596f, y + 0.012f, strokePt = 0.9f)
+                    ctx.drawSignatureBox(
+                        k.SIG_NASABAH,
+                        leftN = 0.502f,
+                        topN = topN + 0.003f,
+                        rightN = 0.615f,
+                        bottomN = bottomN - 0.003f,
+                        strokePt = 0.9f
+                    )
                 }
-                ctx.drawWrapped(alamat, 0.608f, y - 0.004f, maxWidthN = 0.220f, lineHeightN = 0.012f, maxLines = 2, sizePt = 6.6f)
-                ctx.drawWrapped(ket, 0.838f, y - 0.004f, maxWidthN = 0.092f, lineHeightN = 0.012f, maxLines = 2, sizePt = 6.5f)
+                ctx.drawWrappedInBox(
+                    text = alamat,
+                    leftN = 0.6254f,
+                    topN = topN,
+                    rightN = 0.8343f,
+                    bottomN = bottomN,
+                    padXN = 0.006f,
+                    padYN = 0.0025f,
+                    maxLines = 3,
+                    sizePt = 6.5f,
+                    minSizePt = 3.5f
+                )
+                ctx.drawWrappedInBox(
+                    text = ket,
+                    leftN = 0.8343f,
+                    topN = topN,
+                    rightN = 0.9319f,
+                    bottomN = bottomN,
+                    padXN = 0.005f,
+                    padYN = 0.0025f,
+                    maxLines = 2,
+                    sizePt = 6.4f
+                )
             }
         }
 
@@ -207,12 +267,31 @@ object FormDrawersExtra {
         val bmi = ExtraFormKeys.computeBmi(ctx.payload)
         ctx.drawText(bmi, 0.721f, 0.194f, sizePt = 8.0f, maxWidthN = 0.080f, bold = true, align = Paint.Align.CENTER)
 
-        // 5. Status Pernikahan (Belum Menikah / Menikah / Janda / Duda / Cerai)
-        val status = ctx.get(k.STATUS_KAWIN).lowercase()
-        ctx.drawCheck(0.355f, 0.209f, sizePt = 7.0f, active = status.contains("belum"))
-        ctx.drawCheck(0.425f, 0.209f, sizePt = 7.0f, active = status == "kawin" || status == "menikah")
-        ctx.drawCheck(0.515f, 0.209f, sizePt = 7.0f, active = status.contains("cerai mati") || status.contains("janda") || status.contains("duda"))
-        ctx.drawCheck(0.590f, 0.209f, sizePt = 7.0f, active = status.contains("cerai hidup") || status == "cerai")
+        // 5. Status Pernikahan (Belum Menikah / Menikah / Janda / Duda / Cerai) — coret datar rapi di tengah huruf pilihan yang tidak dipilih
+        val status = ctx.get(k.STATUS_KAWIN).trim().lowercase()
+        val isBelum = status.contains("belum") || status.contains("lajang") || status.contains("single")
+        val isMenikah = !isBelum && (status.contains("menikah") || status.contains("kawin"))
+        val isJanda = status.contains("janda") || (status.contains("cerai mati") && jk == "P")
+        val isDuda = status.contains("duda") || (status.contains("cerai mati") && jk == "L")
+        val isCerai = !isJanda && !isDuda && status.contains("cerai")
+        if (isBelum || isMenikah || isJanda || isDuda || isCerai) {
+            val statusY = 0.2148f
+            if (!isBelum) {
+                ctx.drawStrikeThrough(0.324f, 0.428f, statusY, label = "Coret Belum Menikah", strokePt = 1.2f)
+            }
+            if (!isMenikah) {
+                ctx.drawStrikeThrough(0.445f, 0.502f, statusY, label = "Coret Menikah", strokePt = 1.2f)
+            }
+            if (!isJanda) {
+                ctx.drawStrikeThrough(0.519f, 0.556f, statusY, label = "Coret Janda", strokePt = 1.2f)
+            }
+            if (!isDuda) {
+                ctx.drawStrikeThrough(0.573f, 0.605f, statusY, label = "Coret Duda", strokePt = 1.2f)
+            }
+            if (!isCerai) {
+                ctx.drawStrikeThrough(0.622f, 0.653f, statusY, label = "Coret Cerai", strokePt = 1.2f)
+            }
+        }
 
         // 6. Alamat (2 lines)
         ctx.drawWrapped(

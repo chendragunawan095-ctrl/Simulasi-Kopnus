@@ -50,6 +50,9 @@ import com.example.form.ui.theme.PosOrange
 import com.example.form.ui.theme.PosOrangeContainer
 import com.example.form.ui.theme.PosOrangeDark
 import com.example.form.util.IndoFormat
+import java.util.Locale
+
+private val FORM_UPPER_LOCALE: Locale = Locale.forLanguageTag("id-ID")
 
 @Composable
 fun SectionCard(
@@ -122,7 +125,7 @@ fun FormTextField(
     placeholder: String = "",
     helperText: String? = null,
     keyboardType: KeyboardType = KeyboardType.Text,
-    capitalization: KeyboardCapitalization = KeyboardCapitalization.None,
+    capitalization: KeyboardCapitalization = KeyboardCapitalization.Characters,
     singleLine: Boolean = true,
     mono: Boolean = false,
     prefix: String? = null,
@@ -130,11 +133,16 @@ fun FormTextField(
     maxLength: Int = 200,
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
+    val isPassword = keyboardType == KeyboardType.Password || keyboardType == KeyboardType.NumberPassword
     Column(modifier = modifier.fillMaxWidth()) {
         OutlinedTextField(
-            value = value,
-            onValueChange = { if (it.length <= maxLength) onValueChange(it) },
-            label = { Text(label) },
+            value = if (isPassword) value else value.uppercase(FORM_UPPER_LOCALE),
+            onValueChange = { raw ->
+                if (raw.length <= maxLength) {
+                    onValueChange(if (isPassword) raw else raw.uppercase(FORM_UPPER_LOCALE))
+                }
+            },
+            label = { Text(label.uppercase(FORM_UPPER_LOCALE)) },
             placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder) }) else null,
             prefix = if (prefix != null) ({ Text(prefix, fontFamily = JetBrainsMono) }) else null,
             suffix = if (suffix != null) ({ Text(suffix) }) else null,

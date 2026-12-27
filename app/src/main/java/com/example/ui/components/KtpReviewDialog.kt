@@ -104,10 +104,10 @@ fun KtpReviewDialog(
                 }
 
                 OutlinedTextField(
-                    value = nameInput,
-                    onValueChange = { nameInput = it },
-                    label = { Text("Nama Pensiunan") },
-                    placeholder = { Text("Belum terbaca — ketik manual") },
+                    value = nameInput.uppercase(),
+                    onValueChange = { nameInput = it.uppercase() },
+                    label = { Text("NAMA PENSIUNAN") },
+                    placeholder = { Text("BELUM TERBACA — KETIK MANUAL") },
                     singleLine = true,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier

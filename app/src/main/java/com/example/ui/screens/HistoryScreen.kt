@@ -83,9 +83,9 @@ fun HistoryScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             OutlinedTextField(
-                value = query,
-                onValueChange = onQueryChange,
-                placeholder = { Text("Cari nama pensiunan atau Nopen...") },
+                value = query.uppercase(),
+                onValueChange = { onQueryChange(it.uppercase()) },
+                placeholder = { Text("CARI NAMA PENSIUNAN ATAU NOPEN...") },
                 leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                 singleLine = true,
                 shape = RoundedCornerShape(14.dp),

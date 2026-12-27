@@ -187,7 +187,7 @@ class LoanCalculatorTest {
         val resHigh = (outcomeHigh as CalculationOutcome.Success).result
         assertEquals(5.5, resHigh.adminRatePercent, 0.0001)
         assertEquals(5_500_000.0, resHigh.adminAmount, 0.01)
-        assertTrue(LoanCalculator.buildWhatsAppMessage(resHigh).contains("Administrasi (5,5%)"))
+        assertTrue(LoanCalculator.buildWhatsAppMessage(resHigh).contains("ADMINISTRASI (5,5%)"))
 
         val outcomeLow = LoanCalculator.calculate(
             form = form,
@@ -198,7 +198,7 @@ class LoanCalculatorTest {
         val resLow = (outcomeLow as CalculationOutcome.Success).result
         assertEquals(3.0, resLow.adminRatePercent, 0.0001)
         assertEquals(3_000_000.0, resLow.adminAmount, 0.01)
-        assertTrue(LoanCalculator.buildWhatsAppMessage(resLow).contains("Administrasi (3%)"))
+        assertTrue(LoanCalculator.buildWhatsAppMessage(resLow).contains("ADMINISTRASI (3%)"))
     }
 
     @Test

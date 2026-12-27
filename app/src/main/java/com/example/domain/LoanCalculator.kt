@@ -553,7 +553,7 @@ object LoanCalculator {
         appendLine("Sisa Gaji: Rp ${formatRupiah(result.remainingSalary)}")
         appendLine("AO: ${result.officerName.ifBlank { "-" }}")
         append("Mengikuti ketentuan resmi KOPNUSPOS.")
-    }
+    }.uppercase(Locale.forLanguageTag("id-ID"))
 
     val REPORT_NOTES: List<String> = listOf(
         "1. Untuk pelunasan lepas di kemudian hari dapat mengikuti ketentuan yang berlaku (mendaftar pelunasan lepas dahulu di kantor Koperasi Nusantara Pos Cab Muara Bungo dan mengikuti ketentuan pinalty sesuai dengan ketentuan yang berlaku saat itu).",

@@ -9,7 +9,10 @@ import com.example.form.data.FieldAdjustment
 import com.example.form.model.FormKeys
 import com.example.form.util.IndoFormat
 import com.example.form.util.SignatureCodec
+import java.util.Locale
 import kotlin.math.roundToInt
+
+private val PDF_UPPER_LOCALE: Locale = Locale.forLanguageTag("id-ID")
 
 enum class DrawnElementKind(val label: String) {
     TEXT("Teks"),
@@ -173,6 +176,7 @@ class PdfDrawContext(
         maxHeightN: Float = 0f
     ) {
         if (text.isBlank()) return
+        val upperText = text.uppercase(PDF_UPPER_LOCALE)
         val key = makeFieldKey("txt", nx, ny)
         val adj = adjFor(key)
         val enx = nx + adj.dxN
@@ -196,26 +200,26 @@ class PdfDrawContext(
         }
 
         // 2. Smoothly shrink font size so text fits horizontally
-        while (sz > minSizePt && maxW > 0f && p.measureText(text) > maxW) {
+        while (sz > minSizePt && maxW > 0f && p.measureText(upperText) > maxW) {
             sz = (sz - 0.25f).coerceAtLeast(minSizePt)
             p.textSize = sz
         }
 
         // 3. Gently condense letter width if still wider
-        var measured = p.measureText(text)
+        var measured = p.measureText(upperText)
         if (maxW > 0f && measured > maxW) {
             val scale = (maxW / measured).coerceIn(0.68f, 1.0f)
             p.textScaleX = scale
-            measured = p.measureText(text)
+            measured = p.measureText(upperText)
         }
 
         val baseX = px(enx)
         val baseY = py(eny)
         val fm = p.fontMetrics
         val drawTextFinal = if (maxW > 0f && measured > maxW) {
-            ellipsizeToWidth(text, p, maxW)
+            ellipsizeToWidth(upperText, p, maxW)
         } else {
-            text
+            upperText
         }
         val actualW = p.measureText(drawTextFinal).coerceAtLeast(pw(0.025f))
 
@@ -261,6 +265,7 @@ class PdfDrawContext(
         minSizePt: Float = 4.0f
     ) {
         if (text.isBlank()) return
+        val upperText = text.uppercase(PDF_UPPER_LOCALE)
         val key = makeFieldKey("wrap", nx, ny)
         val adj = adjFor(key)
         val enx = nx + adj.dxN
@@ -288,7 +293,7 @@ class PdfDrawContext(
                 chosenLineH = ((totalAvailableH - (fm.descent - fm.ascent)) / (maxLines - 1)).coerceAtLeast(minNaturalH * 0.92f)
             }
 
-            val wrapped = wrapTextToWidth(text, p, maxW)
+            val wrapped = wrapTextToWidth(upperText, p, maxW)
             val verticalFits = (wrapped.size - 1) * chosenLineH + (fm.descent - fm.ascent) <= totalAvailableH * 1.08f
             if ((wrapped.size <= maxLines && verticalFits) || sz <= minSizePt) {
                 chosenLines = wrapped
@@ -299,7 +304,7 @@ class PdfDrawContext(
 
         if (chosenLines.size > maxLines) {
             p.textScaleX = 0.78f
-            chosenLines = wrapTextToWidth(text, p, maxW)
+            chosenLines = wrapTextToWidth(upperText, p, maxW)
         }
 
         val linesToDraw = if (chosenLines.size > maxLines) {
@@ -325,7 +330,113 @@ class PdfDrawContext(
         canvas.restore()
         p.textScaleX = 1.0f
 
-        recordBox(key, text, DrawnElementKind.TEXT, baseX - 2f, clipTop, baseX + maxLineW + 2f, clipBottom)
+        recordBox(key, upperText, DrawnElementKind.TEXT, baseX - 2f, clipTop, baseX + maxLineW + 2f, clipBottom)
+    }
+
+    /**
+     * Draw wrapped uppercase text strictly inside a cell rectangle [leftN, topN, rightN, bottomN],
+     * automatically scaling font size down (and slightly condensing if needed) so every line stays
+     * neatly padded inside the cell borders and vertically centered within the row.
+     */
+    fun drawWrappedInBox(
+        text: String,
+        leftN: Float,
+        topN: Float,
+        rightN: Float,
+        bottomN: Float,
+        padXN: Float = 0.006f,
+        padYN: Float = 0.0025f,
+        maxLines: Int = 3,
+        sizePt: Float = 6.6f,
+        minSizePt: Float = 3.5f,
+        bold: Boolean = false,
+        lineSpacingFactor: Float = 1.12f
+    ) {
+        if (text.isBlank() || maxLines <= 0) return
+        val upperText = text.uppercase(PDF_UPPER_LOCALE)
+        val key = makeFieldKey("wrap", leftN, topN)
+        val adj = adjFor(key)
+
+        val lN = leftN + adj.dxN
+        val rN = rightN + adj.dxN
+        val tN = topN + adj.dyN
+        val bN = bottomN + adj.dyN
+
+        val innerL = px(lN + padXN)
+        val innerR = px(rN - padXN)
+        val innerT = py(tN + padYN)
+        val innerB = py(bN - padYN)
+        val maxW = (innerR - innerL).coerceAtLeast(1f)
+        val maxH = (innerB - innerT).coerceAtLeast(1f)
+
+        val p = if (bold) boldPaint else textPaint
+        p.textAlign = Paint.Align.LEFT
+        p.textScaleX = 1.0f
+
+        var sz = sizePt * fontSizeMultiplier * adj.sizeScale
+        var chosenLines: List<String> = emptyList()
+        var chosenLineH = 0f
+
+        while (true) {
+            p.textSize = sz
+            val fm = p.fontMetrics
+            val glyphH = fm.descent - fm.ascent
+            val lineH = glyphH * lineSpacingFactor
+            val wrapped = wrapTextToWidth(upperText, p, maxW)
+            val totalH = if (wrapped.isEmpty()) 0f else (wrapped.size - 1) * lineH + glyphH
+            if ((wrapped.size <= maxLines && totalH <= maxH) || sz <= minSizePt) {
+                chosenLines = wrapped
+                chosenLineH = lineH
+                break
+            }
+            sz = (sz - 0.2f).coerceAtLeast(minSizePt)
+        }
+
+        // If still overflowing at minSizePt, gently condense letter width to fit cleanly
+        if (chosenLines.size > maxLines ||
+            (chosenLines.isNotEmpty() && ((chosenLines.size - 1) * chosenLineH + (p.fontMetrics.descent - p.fontMetrics.ascent)) > maxH)
+        ) {
+            var scaleX = 0.92f
+            while (scaleX >= 0.70f) {
+                p.textScaleX = scaleX
+                val wrapped = wrapTextToWidth(upperText, p, maxW)
+                val fm = p.fontMetrics
+                val totalH = if (wrapped.isEmpty()) 0f else (wrapped.size - 1) * chosenLineH + (fm.descent - fm.ascent)
+                chosenLines = wrapped
+                if (wrapped.size <= maxLines && totalH <= maxH) break
+                scaleX -= 0.04f
+            }
+        }
+
+        val linesToDraw = if (chosenLines.size > maxLines) {
+            val head = chosenLines.take(maxLines - 1)
+            val tailMerged = chosenLines.drop(maxLines - 1).joinToString(" ")
+            head + ellipsizeToWidth(tailMerged, p, maxW)
+        } else {
+            chosenLines
+        }
+        if (linesToDraw.isEmpty()) {
+            p.textScaleX = 1.0f
+            return
+        }
+
+        val fm = p.fontMetrics
+        val glyphH = fm.descent - fm.ascent
+        val blockH = (linesToDraw.size - 1) * chosenLineH + glyphH
+        val startTop = innerT + ((maxH - blockH) / 2f).coerceAtLeast(0f)
+        val firstBaseline = startTop - fm.ascent
+        val maxLineW = linesToDraw.maxOfOrNull { p.measureText(it) }?.coerceAtMost(maxW) ?: maxW
+
+        canvas.save()
+        // Clip strictly inside the cell borders so text can never bleed into adjacent columns/rows
+        canvas.clipRect(px(lN) + 1f, py(tN) + 1f, px(rN) - 1f, py(bN) - 1f)
+        linesToDraw.forEachIndexed { idx, line ->
+            canvas.drawText(line, innerL, firstBaseline + idx * chosenLineH, p)
+        }
+        canvas.restore()
+        p.textScaleX = 1.0f
+
+        recordBox(key, upperText, DrawnElementKind.TEXT, innerL - 2f, startTop - 1f, innerL + maxLineW + 2f, startTop + blockH + 1f)
     }
 
     private fun wrapTextToWidth(text: String, paint: Paint, maxW: Float): List<String> {
@@ -418,7 +529,7 @@ class PdfDrawContext(
         sizePt: Float = 8.0f,
         fieldLabel: String? = null
     ) {
-        val clean = text.trim()
+        val clean = text.trim().uppercase(PDF_UPPER_LOCALE)
         if (clean.isEmpty()) return
         val key = makeFieldKey("box", startNx, ny)
         val adj = adjFor(key)

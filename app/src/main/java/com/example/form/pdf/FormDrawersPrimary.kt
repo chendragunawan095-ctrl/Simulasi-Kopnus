@@ -430,26 +430,16 @@ object FormDrawersPrimary {
             )
         }
 
-        // Kota & tanggal sejajar tepat satu baseline dengan "Muara Bungo," (ends=0.1676, baseline=0.7903)
-        val kota = ctx.get(FormKeys.KOTA_SURAT)
-        if (kota.isNotBlank() && !kota.equals("Muara Bungo", true)) {
-            ctx.eraseRect(0.095f, 0.770f, 0.210f, 0.800f)
-            ctx.drawText(
-                "$kota, ${IndoFormat.formatDateLong(ctx.get(FormKeys.TGL_SURAT))}",
-                0.101f,
-                0.790f,
-                sizePt = 11.5f,
-                maxWidthN = 0.34f
-            )
-        } else {
-            ctx.drawText(
-                IndoFormat.formatDateLong(ctx.get(FormKeys.TGL_SURAT)),
-                0.172f,
-                0.790f,
-                sizePt = 11.5f,
-                maxWidthN = 0.28f
-            )
-        }
+        // Kota & tanggal sejajar tepat satu baseline, selalu huruf kapital seragam
+        val kota = ctx.upper(FormKeys.KOTA_SURAT).ifBlank { "MUARA BUNGO" }
+        ctx.eraseRect(0.095f, 0.770f, 0.210f, 0.800f)
+        ctx.drawText(
+            "$kota, ${IndoFormat.formatDateLong(ctx.get(FormKeys.TGL_SURAT))}",
+            0.101f,
+            0.790f,
+            sizePt = 11.5f,
+            maxWidthN = 0.34f
+        )
 
         // Signatures & nama tepat sejajar tengah di dalam tanda kurung (baseline=0.9070)
         ctx.drawRoleSignatureBox(FormKeys.SIG_AO, 0.096f, 0.834f, 0.214f, 0.893f, strokePt = 1.4f)

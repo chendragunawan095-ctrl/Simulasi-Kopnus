@@ -70,6 +70,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.BlockMode
@@ -183,10 +184,11 @@ fun CalculatorScreen(
                         )
 
                         OutlinedTextField(
-                            value = form.officerName,
-                            onValueChange = { v -> onUpdateForm { it.copy(officerName = v) } },
-                            label = { Text("Nama / Kode Petugas (AO)") },
+                            value = form.officerName.uppercase(),
+                            onValueChange = { v -> onUpdateForm { it.copy(officerName = v.uppercase()) } },
+                            label = { Text("NAMA / KODE PETUGAS (AO)") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -356,11 +358,12 @@ fun CalculatorScreen(
                         }
 
                         OutlinedTextField(
-                            value = form.customerName,
-                            onValueChange = { v -> onUpdateForm { it.copy(customerName = v) } },
-                            label = { Text("Nama Pensiunan") },
-                            placeholder = { Text("Nama lengkap sesuai SK") },
+                            value = form.customerName.uppercase(),
+                            onValueChange = { v -> onUpdateForm { it.copy(customerName = v.uppercase()) } },
+                            label = { Text("NAMA PENSIUNAN") },
+                            placeholder = { Text("NAMA LENGKAP SESUAI SK") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()
@@ -372,10 +375,11 @@ fun CalculatorScreen(
                             horizontalArrangement = Arrangement.spacedBy(10.dp)
                         ) {
                             OutlinedTextField(
-                                value = form.nopen,
-                                onValueChange = { v -> onUpdateForm { it.copy(nopen = v) } },
-                                label = { Text("Nopen") },
+                                value = form.nopen.uppercase(),
+                                onValueChange = { v -> onUpdateForm { it.copy(nopen = v.uppercase()) } },
+                                label = { Text("NOPEN") },
                                 singleLine = true,
+                                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                                 textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -396,10 +400,11 @@ fun CalculatorScreen(
                         }
 
                         OutlinedTextField(
-                            value = form.office,
-                            onValueChange = { v -> onUpdateForm { it.copy(office = v) } },
-                            label = { Text("Kantor Bayar") },
+                            value = form.office.uppercase(),
+                            onValueChange = { v -> onUpdateForm { it.copy(office = v.uppercase()) } },
+                            label = { Text("KANTOR BAYAR") },
                             singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
                                 .fillMaxWidth()

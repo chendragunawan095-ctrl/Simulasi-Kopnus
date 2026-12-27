@@ -134,7 +134,7 @@ object PdfAndQrExporter {
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
             textAlign = Paint.Align.RIGHT
         }
-        canvas.drawText(LoanCalculator.formatDateDisplay(result.printDateIso), PAGE_WIDTH - MARGIN, y + 25f, datePaint)
+        canvas.drawText(LoanCalculator.formatDateDisplay(result.printDateIso).uppercase(Locale.forLanguageTag("id-ID")), PAGE_WIDTH - MARGIN, y + 25f, datePaint)
 
         y += 38f
         val accentPaint = Paint().apply {
@@ -178,15 +178,17 @@ object PdfAndQrExporter {
             }
             val lp = if (bold) boldLabelPaint else labelPaint
             val vp = if (bold) valuePaint else labelPaint
-            canvas.drawText(label, MARGIN + 6f, y, lp)
+            val upperLabel = label.uppercase(Locale.forLanguageTag("id-ID"))
+            val upperValue = value.uppercase(Locale.forLanguageTag("id-ID"))
+            canvas.drawText(upperLabel, MARGIN + 6f, y, lp)
             canvas.drawText(":", colColon, y, lp)
             if (isMoney) {
                 val mp = if (bold) moneyPaint else Paint(moneyPaint).apply {
                     typeface = Typeface.create(Typeface.DEFAULT, Typeface.NORMAL)
                 }
-                canvas.drawText(value, PAGE_WIDTH - MARGIN - 6f, y, mp)
+                canvas.drawText(upperValue, PAGE_WIDTH - MARGIN - 6f, y, mp)
             } else {
-                canvas.drawText(value, colValue, y, vp)
+                canvas.drawText(upperValue, colValue, y, vp)
             }
             y += rowHeight
         }
@@ -195,7 +197,7 @@ object PdfAndQrExporter {
             y += 4f
             fillPaint.color = sectionBg
             canvas.drawRect(MARGIN, y - 12f, PAGE_WIDTH - MARGIN, y + 6f, fillPaint)
-            canvas.drawText(title, MARGIN + 6f, y, boldLabelPaint)
+            canvas.drawText(title.uppercase(Locale.forLanguageTag("id-ID")), MARGIN + 6f, y, boldLabelPaint)
             y += rowHeight + 2f
         }
 
@@ -243,8 +245,8 @@ object PdfAndQrExporter {
 
         val netLabelPaint = Paint(boldLabelPaint).apply { color = Color.rgb(157, 66, 11); textSize = 10.5f }
         val netValPaint = Paint(moneyPaint).apply { color = Color.rgb(157, 66, 11); textSize = 11f }
-        canvas.drawText("Terima Bersih", MARGIN + 8f, y + 1f, netLabelPaint)
-        canvas.drawText("Rp ${LoanCalculator.formatRupiah(result.netDisbursement)}", PAGE_WIDTH - MARGIN - 8f, y + 1f, netValPaint)
+        canvas.drawText("TERIMA BERSIH", MARGIN + 8f, y + 1f, netLabelPaint)
+        canvas.drawText("RP ${LoanCalculator.formatRupiah(result.netDisbursement)}", PAGE_WIDTH - MARGIN - 8f, y + 1f, netValPaint)
         y += 17f
         drawRow("Angsuran / Bulan", "Rp ${LoanCalculator.formatRupiah(result.installment)}", isMoney = true, bold = true)
         drawRow("Sisa Gaji", "Rp ${LoanCalculator.formatRupiah(result.remainingSalary)}", isMoney = true, bold = true)
@@ -256,7 +258,7 @@ object PdfAndQrExporter {
             textSize = 7.8f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
         }
-        val notesBody = "Keterangan:\n" + LoanCalculator.REPORT_NOTES.joinToString("\n")
+        val notesBody = ("KETERANGAN:\n" + LoanCalculator.REPORT_NOTES.joinToString("\n")).uppercase(Locale.forLanguageTag("id-ID"))
         val notesWidth = (PAGE_WIDTH - MARGIN * 2 - 16f).toInt()
         val notesLayout = StaticLayout.Builder.obtain(notesBody, 0, notesBody.length, notesTextPaint, notesWidth)
             .setLineSpacing(2.2f, 1f)
@@ -321,10 +323,10 @@ object PdfAndQrExporter {
         }
 
         val nameY = y + 58f
-        canvas.drawText(result.customerName.ifBlank { "(.............................)" }, leftCenter, nameY, signNamePaint)
-        canvas.drawText(result.officerName.ifBlank { "(.............................)" }, rightCenter, nameY, signNamePaint)
-        canvas.drawText("HP: ${result.phone.ifBlank { "-" }}", leftCenter, nameY + 13f, signSubPaint)
-        canvas.drawText("HP: ${aoPhone.ifBlank { "-" }}", rightCenter, nameY + 13f, signSubPaint)
+        canvas.drawText(result.customerName.ifBlank { "(.............................)" }.uppercase(Locale.forLanguageTag("id-ID")), leftCenter, nameY, signNamePaint)
+        canvas.drawText(result.officerName.ifBlank { "(.............................)" }.uppercase(Locale.forLanguageTag("id-ID")), rightCenter, nameY, signNamePaint)
+        canvas.drawText("HP: ${result.phone.ifBlank { "-" }.uppercase(Locale.forLanguageTag("id-ID"))}", leftCenter, nameY + 13f, signSubPaint)
+        canvas.drawText("HP: ${aoPhone.ifBlank { "-" }.uppercase(Locale.forLanguageTag("id-ID"))}", rightCenter, nameY + 13f, signSubPaint)
 
         // QR Reference Section anchored safely below signatures
         val qrSize = 72f
@@ -341,8 +343,8 @@ object PdfAndQrExporter {
             textSize = 8f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
         }
-        canvas.drawText("Referensi simulasi lokal — bukan verifikasi online.", MARGIN + qrSize + 16f, qrTop + 28f, qrTextPaint)
-        canvas.drawText("Aplikasi Simulasi KOPNUSPOS Android • Dibuat oleh Cendra Gunawan (AO Muara Bungo)", MARGIN + qrSize + 16f, qrTop + 41f, qrTextPaint)
+        canvas.drawText("REFERENSI SIMULASI LOKAL — BUKAN VERIFIKASI ONLINE.", MARGIN + qrSize + 16f, qrTop + 28f, qrTextPaint)
+        canvas.drawText("KOPNUS CREDIT ASSISTANT • DIBUAT OLEH CENDRA GUNAWAN (AO MUARA BUNGO)", MARGIN + qrSize + 16f, qrTop + 41f, qrTextPaint)
     }
 
     fun savePdfToDownloads(context: Context, sourcePdf: File): Result<String> {

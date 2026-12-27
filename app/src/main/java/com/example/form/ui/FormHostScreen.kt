@@ -103,7 +103,8 @@ fun FormHostScreen(
             PdfPrintHelper.printA4Pdf(
                 context = context,
                 pdfFile = bundle.file,
-                jobName = "KopnusForm_${editor.payload[FormKeys.NAMA_LENGKAP].orEmpty().ifBlank { "Pengajuan" }}"
+                jobName = "KOPNUS_${editor.payload[FormKeys.NAMA_LENGKAP].orEmpty().ifBlank { "PENGAJUAN" }.uppercase()}",
+                forceLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
             )
             vm.markCurrentAsPrinted(editor.editingId)
         } else if (pendingDirectPrint && pdfState is PdfGenState.Error) {

@@ -2,6 +2,11 @@ package com.example.form.pdf
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.RectF
+import android.graphics.pdf.PdfDocument
+import android.graphics.pdf.PdfRenderer
 import android.os.Bundle
 import android.os.CancellationSignal
 import android.os.ParcelFileDescriptor
@@ -17,8 +22,80 @@ import java.io.FileOutputStream
 
 object PdfPrintHelper {
 
-    fun printA4Pdf(context: Context, pdfFile: File, jobName: String) {
+    fun isPdfAllLandscape(pdfFile: File): Boolean = try {
+        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                if (renderer.pageCount <= 0) return false
+                var allLand = true
+                for (i in 0 until renderer.pageCount) {
+                    renderer.openPage(i).use { page ->
+                        if (page.width <= page.height) allLand = false
+                    }
+                    if (!allLand) break
+                }
+                allLand
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    fun extractSinglePagePdf(
+        context: Context,
+        sourcePdf: File,
+        pageIndex: Int,
+        outFileName: String
+    ): File? = try {
+        val outDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val safeName = outFileName.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(48).ifBlank { "TTU_LANDSCAPE" }
+        val outFile = File(outDir, "${safeName}.pdf")
+        ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                if (pageIndex !in 0 until renderer.pageCount) return null
+                renderer.openPage(pageIndex).use { src ->
+                    val isLand = src.width > src.height
+                    val pageW = if (isLand) 842 else 595
+                    val pageH = if (isLand) 595 else 842
+                    val maxDim = 2400f
+                    val scale = minOf(maxDim / src.width.toFloat(), maxDim / src.height.toFloat()).coerceAtLeast(1.5f)
+                    val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
+                    val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
+                    val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                    val doc = PdfDocument()
+                    try {
+                        bmp.eraseColor(Color.WHITE)
+                        src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                        val info = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
+                        val page = doc.startPage(info)
+                        page.canvas.drawColor(Color.WHITE)
+                        val fit = minOf(pageW.toFloat() / src.width.toFloat(), pageH.toFloat() / src.height.toFloat())
+                        val dw = src.width * fit
+                        val dh = src.height * fit
+                        val left = (pageW - dw) / 2f
+                        val top = (pageH - dh) / 2f
+                        page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                        doc.finishPage(page)
+                        FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+                    } finally {
+                        bmp.recycle()
+                        doc.close()
+                    }
+                }
+            }
+        }
+        outFile
+    } catch (_: Exception) {
+        null
+    }
+
+    fun printA4Pdf(
+        context: Context,
+        pdfFile: File,
+        jobName: String,
+        forceLandscape: Boolean = false
+    ) {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
+        val useLandscape = forceLandscape || isPdfAllLandscape(pdfFile)
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,
@@ -69,8 +146,13 @@ object PdfPrintHelper {
             }
         }
 
+        val mediaSize = if (useLandscape) {
+            PrintAttributes.MediaSize.ISO_A4.asLandscape()
+        } else {
+            PrintAttributes.MediaSize.ISO_A4
+        }
         val attrs = PrintAttributes.Builder()
-            .setMediaSize(PrintAttributes.MediaSize.ISO_A4)
+            .setMediaSize(mediaSize)
             .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
             .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
             .build()

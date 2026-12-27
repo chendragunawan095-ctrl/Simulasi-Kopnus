@@ -141,6 +141,21 @@ fun FormHostScreen(
                     },
                     onDuplicate = vm::duplicateApplication,
                     onDelete = vm::deleteApplication,
+                    onExportToUri = { uri, docs ->
+                        vm.exportApplicationsToUri(context, uri, docs)
+                    },
+                    onShareExport = { docs, fileName ->
+                        vm.shareApplicationsBackup(context, docs, fileName)
+                    },
+                    onImportFromUri = { uri ->
+                        vm.importApplicationsFromUri(context, uri) { importedDocs ->
+                            val latest = importedDocs.firstOrNull() ?: return@importApplicationsFromUri
+                            vm.openApplication(latest)
+                            vm.generatePdf(context, overrideDoc = latest)
+                            previousTab = FormSubScreen.HOME
+                            onSubScreenChange(FormSubScreen.PREVIEW)
+                        }
+                    },
                     onOpenSettings = {
                         onSubScreenChange(FormSubScreen.SETTINGS)
                     }

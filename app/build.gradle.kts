@@ -16,8 +16,14 @@ android {
     applicationId = "com.aistudio.kopnuspos.kpnxvr"
     minSdk = 24
     targetSdk = 37
-    versionCode = 1
-    versionName = "1.0"
+    val ciVersionCode = (project.findProperty("appVersionCode") as String?)?.toIntOrNull()
+      ?: System.getenv("APP_VERSION_CODE")?.toIntOrNull()
+      ?: 2
+    val ciVersionName = (project.findProperty("appVersionName") as String?)?.takeIf { it.isNotBlank() }
+      ?: System.getenv("APP_VERSION_NAME")?.takeIf { it.isNotBlank() }
+      ?: "1.1.0"
+    versionCode = ciVersionCode
+    versionName = ciVersionName
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 

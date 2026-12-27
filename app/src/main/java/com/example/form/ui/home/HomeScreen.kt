@@ -1,5 +1,8 @@
 package com.example.form.ui.home
 
+import android.net.Uri
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -32,11 +35,17 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Save
 import androidx.compose.material.icons.rounded.Search
+import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -50,6 +59,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
@@ -103,11 +113,48 @@ fun HomeScreen(
     onPreviewPrint: (LoanApplicationDoc) -> Unit,
     onDuplicate: (LoanApplicationDoc) -> Unit,
     onDelete: (String) -> Unit,
+    onExportToUri: (Uri, List<LoanApplicationDoc>) -> Unit = { _, _ -> },
+    onShareExport: (List<LoanApplicationDoc>, String) -> Unit = { _, _ -> },
+    onImportFromUri: (Uri) -> Unit = {},
     onOpenSettings: () -> Unit = {}
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<ApplicationStatus?>(null) }
     var pendingDelete by remember { mutableStateOf<LoanApplicationDoc?>(null) }
+    var pendingExportDocs by remember { mutableStateOf<List<LoanApplicationDoc>?>(null) }
+    var pendingExportName by remember { mutableStateOf("KopnusLaporan.json") }
+
+    val saveExportLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        val docs = pendingExportDocs
+        if (uri != null && !docs.isNullOrEmpty()) {
+            onExportToUri(uri, docs)
+        }
+        pendingExportDocs = null
+    }
+
+    val importLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            onImportFromUri(uri)
+        }
+    }
+
+    fun startExportDialog(docs: List<LoanApplicationDoc>) {
+        if (docs.isEmpty()) return
+        val fileName = if (docs.size == 1) {
+            val d = docs.first()
+            val safeName = d.customerName.uppercase().replace(Regex("[^A-Z0-9]+"), "_").trim('_').take(28).ifBlank { "NASABAH" }
+            val safeNopen = d.nopen.replace(Regex("[^A-Z0-9]+"), "").take(18)
+            if (safeNopen.isNotBlank()) "KopnusLaporan_${safeName}_${safeNopen}.json" else "KopnusLaporan_${safeName}.json"
+        } else {
+            "KopnusLaporan_SEMUA_${docs.size}_BERKAS.json"
+        }
+        pendingExportName = fileName
+        pendingExportDocs = docs
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -187,9 +234,12 @@ fun HomeScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "KopnusForm",
-                                style = MaterialTheme.typography.headlineSmall,
+                                style = MaterialTheme.typography.titleLarge,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White
+                                color = Color.White,
+                                maxLines = 1,
+                                softWrap = false,
+                                overflow = TextOverflow.Ellipsis
                             )
                             Text(
                                 text = "Cabang ${branchDefaults.namaCabang.ifBlank { "Kopnuspos" }} • 100% Offline",
@@ -288,6 +338,67 @@ fun HomeScreen(
                     )
                 }
 
+                val allItemsForExport = (appsState as? AppsUiState.Success)?.items.orEmpty()
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = { startExportDialog(allItemsForExport) },
+                        enabled = allItemsForExport.isNotEmpty(),
+                        shape = RoundedCornerShape(14.dp),
+                        border = BorderStroke(1.dp, if (allItemsForExport.isNotEmpty()) KopnusNavy.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("export_all_reports_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = "Export Semua Laporan",
+                            tint = if (allItemsForExport.isNotEmpty()) KopnusNavy else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "EXPORT (${allItemsForExport.size})",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = if (allItemsForExport.isNotEmpty()) KopnusNavy else MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                    Button(
+                        onClick = { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                        shape = RoundedCornerShape(14.dp),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = KopnusNavy,
+                            contentColor = Color.White
+                        ),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("import_report_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = "Import dan Baca Laporan",
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "IMPORT & BACA",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -371,6 +482,7 @@ fun HomeScreen(
                                     onEdit = { onOpenEdit(doc) },
                                     onPrint = { onPreviewPrint(doc) },
                                     onDuplicate = { onDuplicate(doc) },
+                                    onExport = { startExportDialog(listOf(doc)) },
                                     onDelete = { pendingDelete = doc }
                                 )
                             }
@@ -379,6 +491,56 @@ fun HomeScreen(
                 }
             }
         }
+    }
+
+    pendingExportDocs?.let { docs ->
+        val label = if (docs.size == 1) {
+            docs.first().customerName.uppercase()
+        } else {
+            "${docs.size} BERKAS LAPORAN"
+        }
+        AlertDialog(
+            onDismissRequest = { pendingExportDocs = null },
+            icon = { Icon(Icons.Rounded.FileUpload, contentDescription = null, tint = PosOrange) },
+            title = { Text("EXPORT LAPORAN (.JSON)", fontWeight = FontWeight.Bold) },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Pilih cara menyimpan atau mengirim $label. File ini bisa di-import kembali kapan saja dan otomatis membuka laporannya.",
+                        style = MaterialTheme.typography.bodyMedium
+                    )
+                    Button(
+                        onClick = { saveExportLauncher.launch(pendingExportName) },
+                        shape = RoundedCornerShape(12.dp),
+                        colors = ButtonDefaults.buttonColors(containerColor = KopnusNavy),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("SIMPAN KE HP (.JSON)", fontWeight = FontWeight.Bold)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val name = pendingExportName
+                            pendingExportDocs = null
+                            onShareExport(docs, name)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth().height(48.dp)
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("BAGIKAN (WA / DRIVE)", fontWeight = FontWeight.Bold)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { pendingExportDocs = null }) {
+                    Text("BATAL")
+                }
+            }
+        )
     }
 
     pendingDelete?.let { doc ->
@@ -449,6 +611,7 @@ private fun LoanApplicationCard(
     onEdit: () -> Unit,
     onPrint: () -> Unit,
     onDuplicate: () -> Unit,
+    onExport: () -> Unit,
     onDelete: () -> Unit
 ) {
     var menuExpanded by remember { mutableStateOf(false) }
@@ -544,6 +707,11 @@ private fun LoanApplicationCard(
                                     text = { Text("Edit Data") },
                                     leadingIcon = { Icon(Icons.Rounded.Edit, null) },
                                     onClick = { menuExpanded = false; onEdit() }
+                                )
+                                DropdownMenuItem(
+                                    text = { Text("Export Laporan (.json)") },
+                                    leadingIcon = { Icon(Icons.Rounded.FileUpload, null, tint = KopnusNavy) },
+                                    onClick = { menuExpanded = false; onExport() }
                                 )
                                 DropdownMenuItem(
                                     text = { Text("Duplikat") },

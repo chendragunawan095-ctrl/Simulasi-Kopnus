@@ -531,4 +531,95 @@ class KopnusViewModel(
                 }
         }
     }
+
+    fun exportApplicationsToUri(context: Context, uri: Uri, docs: List<LoanApplicationDoc>) {
+        if (docs.isEmpty()) {
+            _snackbarMessage.value = "BELUM ADA BERKAS LAPORAN UNTUK DIEKSPOR."
+            return
+        }
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            val result = withContext(Dispatchers.IO) {
+                runCatching {
+                    val json = repository.exportApplicationsToJson(docs)
+                    val out = appCtx.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Tidak dapat menulis ke lokasi yang dipilih.")
+                    out.use { stream ->
+                        stream.write(json.toByteArray(Charsets.UTF_8))
+                        stream.flush()
+                    }
+                    docs.size
+                }
+            }
+            result.onSuccess { count ->
+                _snackbarMessage.value = if (count == 1) {
+                    "BERKAS ${docs.first().customerName.uppercase()} BERHASIL DIEKSPOR."
+                } else {
+                    "$count BERKAS LAPORAN BERHASIL DIEKSPOR."
+                }
+            }.onFailure { err ->
+                _snackbarMessage.value = "Gagal mengekspor laporan: ${err.localizedMessage ?: "Coba lokasi lain."}"
+            }
+        }
+    }
+
+    fun shareApplicationsBackup(context: Context, docs: List<LoanApplicationDoc>, fileName: String) {
+        if (docs.isEmpty()) {
+            _snackbarMessage.value = "BELUM ADA BERKAS LAPORAN UNTUK DIBAGIKAN."
+            return
+        }
+        try {
+            val json = repository.exportApplicationsToJson(docs)
+            PdfPrintHelper.shareApplicationsBackup(context, json, fileName)
+        } catch (err: Exception) {
+            _snackbarMessage.value = "Gagal membagikan laporan: ${err.localizedMessage ?: "Coba lagi."}"
+        }
+    }
+
+    fun importApplicationsFromUri(
+        context: Context,
+        uri: Uri,
+        onImported: (List<LoanApplicationDoc>) -> Unit
+    ) {
+        val appCtx = context.applicationContext
+        viewModelScope.launch {
+            val readResult = withContext(Dispatchers.IO) {
+                runCatching {
+                    val input = appCtx.contentResolver.openInputStream(uri)
+                        ?: throw IllegalStateException("Tidak dapat membuka file yang dipilih.")
+                    input.use { stream ->
+                        val maxBytes = 25 * 1024 * 1024
+                        val buffer = ByteArray(16384)
+                        val out = java.io.ByteArrayOutputStream()
+                        while (true) {
+                            val read = stream.read(buffer)
+                            if (read <= 0) break
+                            if (out.size() + read > maxBytes) {
+                                throw IllegalArgumentException("Ukuran file terlalu besar (maksimal 25 MB).")
+                            }
+                            out.write(buffer, 0, read)
+                        }
+                        out.toString(Charsets.UTF_8.name())
+                    }
+                }
+            }
+            readResult.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Gagal membaca file laporan."
+                return@launch
+            }
+            val rawJson = readResult.getOrThrow()
+            repository.importApplicationsFromJson(rawJson)
+                .onSuccess { docs ->
+                    _snackbarMessage.value = if (docs.size == 1) {
+                        "BERHASIL IMPORT ${docs.first().customerName.uppercase()} • MEMBUKA LAPORAN..."
+                    } else {
+                        "BERHASIL IMPORT ${docs.size} BERKAS • MEMBUKA LAPORAN TERBARU..."
+                    }
+                    onImported(docs)
+                }
+                .onFailure { err ->
+                    _snackbarMessage.value = err.localizedMessage ?: "File laporan tidak valid."
+                }
+        }
+    }
 }

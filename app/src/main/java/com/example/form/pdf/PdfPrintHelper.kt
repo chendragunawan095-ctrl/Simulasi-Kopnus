@@ -201,4 +201,34 @@ object PdfPrintHelper {
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
         context.startActivity(chooser)
     }
+
+    fun shareApplicationsBackup(
+        context: Context,
+        jsonContent: String,
+        fileName: String
+    ) {
+        val safeFileName = fileName
+            .replace(Regex("[^a-zA-Z0-9._\\-]"), "_")
+            .take(80)
+            .ifBlank { "KopnusLaporan.json" }
+            .let { if (it.endsWith(".json", ignoreCase = true)) it else "$it.json" }
+        val dir = File(context.cacheDir, "backups").apply { mkdirs() }
+        val backupFile = File(dir, safeFileName)
+        backupFile.writeText(jsonContent, Charsets.UTF_8)
+
+        val uri = FileProvider.getUriForFile(
+            context,
+            "${context.packageName}.fileprovider",
+            backupFile
+        )
+        val intent = Intent(Intent.ACTION_SEND).apply {
+            type = "application/json"
+            putExtra(Intent.EXTRA_STREAM, uri)
+            putExtra(Intent.EXTRA_SUBJECT, "EXPORT LAPORAN KOPNUS CREDIT ASSISTANT")
+            addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+        }
+        val chooser = Intent.createChooser(intent, "Bagikan File Laporan (.json)")
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        context.startActivity(chooser)
+    }
 }

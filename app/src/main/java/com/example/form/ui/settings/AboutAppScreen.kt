@@ -57,6 +57,7 @@ import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import com.example.BuildConfig
 import com.example.R
 import com.example.form.ui.theme.AmberContainer
 import com.example.form.ui.theme.AmberDraft
@@ -175,7 +176,7 @@ fun AboutAppScreen(onNavigateBack: () -> Unit) {
                         shape = RoundedCornerShape(999.dp)
                     ) {
                         Text(
-                            text = "Versi 1.0 • 100% Offline • Android 32 & 64-bit",
+                            text = "Versi ${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE}) • 100% Offline • Android 32 & 64-bit",
                             style = MaterialTheme.typography.labelSmall,
                             fontWeight = FontWeight.Bold,
                             color = Color(0xFFFFDEC5),

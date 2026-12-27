@@ -126,6 +126,141 @@ class LoanRepository(private val dao: LoanDao) {
         Result.failure(e)
     }
 
+    fun exportApplicationsToJson(docs: List<LoanApplicationDoc>): String {
+        val root = JSONObject()
+        root.put("format", APPS_BACKUP_FORMAT_ID)
+        root.put("version", APPS_BACKUP_VERSION)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("count", docs.size)
+        val arr = JSONArray()
+        docs.forEach { doc ->
+            val obj = JSONObject().apply {
+                put("id", doc.id)
+                put("customerName", doc.customerName)
+                put("nik", doc.nik)
+                put("nopen", doc.nopen)
+                put("mitraBayar", doc.mitraBayar)
+                put("jenisPinjaman", doc.jenisPinjaman)
+                put("plafon", doc.plafon)
+                put("status", doc.status)
+                put("createdAtMillis", doc.createdAtMillis)
+                put("updatedAtMillis", doc.updatedAtMillis)
+                put("selectedForms", JSONArray(doc.selectedForms.distinct()))
+                put("payload", JSONObject().apply {
+                    doc.payload.forEach { (k, v) -> if (k.isNotBlank()) put(k, v) }
+                })
+            }
+            arr.put(obj)
+        }
+        root.put("applications", arr)
+        return root.toString(2)
+    }
+
+    suspend fun importApplicationsFromJson(rawJson: String): Result<List<LoanApplicationDoc>> = try {
+        val root = JSONObject(rawJson)
+        val format = root.optString("format", "")
+        val objects: List<JSONObject> = when {
+            root.has("applications") && (format.isBlank() || format == APPS_BACKUP_FORMAT_ID) -> {
+                val arr = root.getJSONArray("applications")
+                if (arr.length() > MAX_IMPORT_APPLICATIONS) {
+                    throw IllegalArgumentException("Maksimal $MAX_IMPORT_APPLICATIONS berkas per file import.")
+                }
+                List(arr.length()) { idx -> arr.getJSONObject(idx) }
+            }
+            root.has("application") -> listOf(root.getJSONObject("application"))
+            root.has("payload") -> listOf(root)
+            format == PrinterCalibrationStore.BACKUP_FORMAT_ID -> {
+                throw IllegalArgumentException("Ini file cadangan posisi printer, bukan file laporan nasabah.")
+            }
+            else -> {
+                throw IllegalArgumentException("Format file tidak dikenali. Pilih file .json hasil Export Laporan.")
+            }
+        }
+        if (objects.isEmpty()) {
+            throw IllegalArgumentException("File laporan kosong (tidak ada data nasabah).")
+        }
+
+        val now = System.currentTimeMillis()
+        val imported = mutableListOf<LoanApplicationDoc>()
+        for (obj in objects) {
+            val payloadObj = obj.optJSONObject("payload")
+                ?: throw IllegalArgumentException("Data payload nasabah tidak ditemukan di dalam file.")
+            val payloadMap = mutableMapOf<String, String>()
+            val pKeys = payloadObj.keys()
+            while (pKeys.hasNext()) {
+                val k = pKeys.next()
+                val v = payloadObj.optString(k, "")
+                if (k.isNotBlank() && v.isNotBlank()) {
+                    payloadMap[k] = v
+                }
+            }
+            val selectedArr = obj.optJSONArray("selectedForms")
+            val selectedForms = if (selectedArr != null) {
+                List(selectedArr.length()) { i -> selectedArr.optString(i, "") }
+                    .filter { it.isNotBlank() }
+                    .distinct()
+            } else {
+                emptyList()
+            }.ifEmpty { FormKeys.defaultSelectedForms(payloadMap) }
+
+            val id = obj.optString("id", "").trim().takeIf { it.isNotBlank() }?.take(100)
+                ?: UUID.randomUUID().toString()
+            val customerName = obj.optString("customerName", "")
+                .ifBlank { payloadMap[FormKeys.NAMA_LENGKAP].orEmpty() }
+                .ifBlank { "NASABAH BARU" }
+                .take(120)
+            val nik = obj.optString("nik", "")
+                .ifBlank { payloadMap[FormKeys.NIK].orEmpty() }
+                .take(32)
+            val nopen = obj.optString("nopen", "")
+                .ifBlank { payloadMap[FormKeys.NOPEN].orEmpty() }
+                .take(60)
+            val mitra = obj.optString("mitraBayar", "")
+                .ifBlank { payloadMap[FormKeys.MITRA_BAYAR].orEmpty() }
+                .ifBlank { "TASPEN" }
+                .take(60)
+            val jenis = JenisPinjaman.safeParse(
+                obj.optString("jenisPinjaman", payloadMap[FormKeys.JENIS_PINJAMAN].orEmpty())
+            ).name
+            val rawPlafon = if (obj.has("plafon")) obj.optLong("plafon", 0L)
+            else IndoFormat.parseLongSafe(payloadMap[FormKeys.PLAFON].orEmpty())
+            val plafon = rawPlafon.coerceIn(0L, 100_000_000_000L)
+            val statusStr = obj.optString("status", ApplicationStatus.READY.name)
+            val safeStatus = ApplicationStatus.entries.firstOrNull { it.name == statusStr }?.name
+                ?: ApplicationStatus.READY.name
+            val createdAt = obj.optLong("createdAtMillis", now).takeIf { it > 0L } ?: now
+            val updatedAt = obj.optLong("updatedAtMillis", now).takeIf { it > 0L } ?: now
+
+            val entity = LoanApplicationEntity(
+                id = id,
+                customerName = customerName,
+                nik = nik,
+                nopen = nopen,
+                mitraBayar = mitra,
+                jenisPinjaman = jenis,
+                plafon = plafon,
+                status = safeStatus,
+                payloadJson = encodeMap(payloadMap),
+                selectedFormsJson = JSONArray(selectedForms).toString(),
+                createdAtMillis = createdAt,
+                updatedAtMillis = updatedAt
+            )
+            dao.upsert(entity)
+            imported.add(entity.toDomain())
+        }
+        Result.success(imported.sortedByDescending { it.updatedAtMillis })
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    companion object {
+        const val APPS_BACKUP_FORMAT_ID = "kopnus_applications_backup"
+        const val APPS_BACKUP_VERSION = 1
+        private const val MAX_IMPORT_APPLICATIONS = 500
+    }
+
     private fun encodeMap(map: Map<String, String>): String {
         val obj = JSONObject()
         map.forEach { (k, v) -> obj.put(k, v) }

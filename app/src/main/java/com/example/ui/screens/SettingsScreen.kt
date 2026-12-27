@@ -28,8 +28,11 @@ import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
+import androidx.compose.material.icons.rounded.Verified
 import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -45,21 +48,26 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import com.example.domain.AoProfile
+import com.example.domain.AppUpdateCheckState
+import com.example.domain.AppUpdateChecker
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
 import com.example.domain.LoanCalculator
 import com.example.domain.LocalAccountInfo
 import com.example.ui.components.SignaturePadCard
 import com.example.ui.theme.JetBrainsMono
+import kotlinx.coroutines.launch
 
 @Composable
 fun SettingsScreen(
@@ -77,9 +85,12 @@ fun SettingsScreen(
     onLockOrSetupAuth: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     var nameInput by remember(aoProfile.name) { mutableStateOf(aoProfile.name) }
     var phoneInput by remember(aoProfile.phone) { mutableStateOf(aoProfile.phone) }
     var showAdminDialog by remember { mutableStateOf(false) }
+    var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -364,6 +375,25 @@ fun SettingsScreen(
                 }
             }
 
+            // In-Place App Update Card
+            item {
+                AppUpdateCard(
+                    updateState = updateState,
+                    onCheckUpdate = {
+                        if (updateState !is AppUpdateCheckState.Checking) {
+                            scope.launch {
+                                updateState = AppUpdateCheckState.Checking
+                                updateState = AppUpdateChecker.checkForUpdate()
+                            }
+                        }
+                    },
+                    onDownloadApk = { url -> AppUpdateChecker.openExternalUrl(context, url) },
+                    onOpenReleases = {
+                        AppUpdateChecker.openExternalUrl(context, AppUpdateChecker.RELEASES_PAGE_URL)
+                    }
+                )
+            }
+
             // Developer Contact Card (from original PWA)
             item {
                 Surface(
@@ -492,3 +522,187 @@ fun SettingsScreen(
         )
     }
 }
+
+@Composable
+private fun AppUpdateCard(
+    updateState: AppUpdateCheckState,
+    onCheckUpdate: () -> Unit,
+    onDownloadApk: (String) -> Unit,
+    onOpenReleases: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.secondaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.SystemUpdate,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.secondary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Pembaruan Aplikasi",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Versi terpasang: ${AppUpdateChecker.currentVersionLabel()}",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = JetBrainsMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Text(
+                    text = "Pembaruan dipasang langsung di atas aplikasi lama (tanpa uninstall), sehingga seluruh data simulasi, berkas nasabah, dan tanda tangan tetap aman.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onPrimaryContainer,
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
+                )
+            }
+
+            when (updateState) {
+                AppUpdateCheckState.Idle -> Unit
+                AppUpdateCheckState.Checking -> {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(10.dp)
+                    ) {
+                        CircularProgressIndicator(
+                            modifier = Modifier.size(18.dp),
+                            strokeWidth = 2.dp
+                        )
+                        Text(
+                            text = "Memeriksa versi terbaru di GitHub...",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                }
+                is AppUpdateCheckState.UpToDate -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Verified,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Aplikasi sudah versi terbaru (v${updateState.currentVersionName}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                }
+                is AppUpdateCheckState.UpdateAvailable -> {
+                    Surface(
+                        shape = RoundedCornerShape(12.dp),
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(12.dp),
+                            verticalArrangement = Arrangement.spacedBy(6.dp)
+                        ) {
+                            Text(
+                                text = "Pembaruan tersedia: v${updateState.remote.versionName} (Build ${updateState.remote.versionCode})",
+                                style = MaterialTheme.typography.labelLarge,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = updateState.remote.notes,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                        }
+                    }
+                }
+                is AppUpdateCheckState.Error -> {
+                    Text(
+                        text = updateState.message,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.error
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onCheckUpdate,
+                    enabled = updateState !is AppUpdateCheckState.Checking,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("check_update_button")
+                ) {
+                    Text("Cek Pembaruan", maxLines = 1)
+                }
+                if (updateState is AppUpdateCheckState.UpdateAvailable) {
+                    Button(
+                        onClick = { onDownloadApk(updateState.remote.downloadUrl) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("download_update_apk_button")
+                    ) {
+                        Text("Unduh & Update", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+
+            TextButton(
+                onClick = onOpenReleases,
+                modifier = Modifier
+                    .align(Alignment.End)
+                    .testTag("open_github_releases_button")
+            ) {
+                Text("Buka Halaman Rilis GitHub")
+            }
+        }
+    }
+}
+

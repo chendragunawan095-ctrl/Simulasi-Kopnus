@@ -16,41 +16,50 @@ import com.example.form.util.IndoFormat
 object FormDrawersSecondary {
 
     fun drawBlokirInputan(ctx: PdfDrawContext) {
-        ctx.drawText(ctx.upper(FormKeys.NAMA_LENGKAP), 0.326f, 0.236f, 9.2f, 0.45f, bold = true)
-        ctx.drawText(ctx.get(FormKeys.NOPEN), 0.326f, 0.268f, 9.0f, 0.45f)
-        ctx.drawText(ctx.ttlCombined(), 0.326f, 0.300f, 9.0f, 0.45f)
-        ctx.drawText(ctx.fullAlamatKtp(), 0.326f, 0.333f, 8.4f, 0.48f)
-        ctx.drawText(ctx.get(FormKeys.NIK), 0.326f, 0.366f, 9.0f, 0.45f, bold = true)
-        ctx.drawText(ctx.get(FormKeys.NO_REK_OREN), 0.326f, 0.399f, 9.0f, 0.45f, bold = true)
+        // Exact vector coordinates from uploaded A4 flat PDF (forms/blokir_inputan.pdf, 595.28 x 841.89 pt)
+        // Identity dotted lines: x = 0.3333..0.8990 (w = 0.5657)
+        ctx.drawText(ctx.upper(FormKeys.NAMA_LENGKAP), 0.340f, 0.2080f, 9.0f, 0.555f, bold = true)
+        ctx.drawText(ctx.get(FormKeys.NOPEN), 0.340f, 0.2323f, 9.0f, 0.555f)
+        ctx.drawText(ctx.ttlCombined(), 0.340f, 0.2565f, 9.0f, 0.555f)
+        ctx.drawText(ctx.fullAlamatKtp(), 0.340f, 0.2807f, 8.4f, 0.555f)
+        ctx.drawText(ctx.get(FormKeys.NIK), 0.340f, 0.3050f, 9.0f, 0.555f, bold = true)
+        ctx.drawText(ctx.get(FormKeys.NO_REK_OREN), 0.340f, 0.3292f, 9.0f, 0.555f, bold = true)
 
         // Point 1–4 hanya diisi jika benar ada kondisi TBO / nominal blokir
         val hasTboNominal = ctx.get(FormKeys.ADA_TBO) == "true" || FormKeys.computeTotalBlokir(ctx.payload) > 0L
         if (hasTboNominal) {
             val plafon = IndoFormat.parseLongSafe(ctx.get(FormKeys.PLAFON))
             if (plafon > 0L) {
-                ctx.drawText(IndoFormat.formatRupiah(plafon), 0.336f, 0.485f, 8.2f, 0.14f, bold = true)
-                ctx.drawText(IndoFormat.terbilang(plafon), 0.495f, 0.485f, 7.0f, 0.14f)
+                // P1 line 2: Rp[0.2818..0.4364],- ([0.4551..0.6097] Rupiah) at base_ny=0.3985
+                ctx.drawText(IndoFormat.formatRupiah(plafon), 0.359f, 0.3968f, 8.4f, 0.148f, bold = true, align = Paint.Align.CENTER)
+                ctx.drawText(IndoFormat.terbilang(plafon), 0.532f, 0.3968f, 6.8f, 0.148f, align = Paint.Align.CENTER)
             }
+            // P2 line 3: "berikut: " ends at 0.2002, base_ny=0.4582
             val tboDesc = listOf(ctx.get(FormKeys.TBO_SK_DESC), ctx.get(FormKeys.TBO_NONSK_DESC))
                 .filter { it.isNotBlank() }.joinToString(", ")
-            ctx.drawText(tboDesc, 0.205f, 0.528f, 7.8f, 0.50f)
+            ctx.drawText(tboDesc, 0.202f, 0.4565f, 8.2f, 0.690f)
 
+            // P3: tanggal[0.7346..0.7475] ny=0.4782 | bulan[0.1812..0.1941] tahun[0.2334..0.3107] ny=0.4915
             val (d, m, y) = IndoFormat.splitDate(ctx.get(FormKeys.TBO_BATAS_TGL))
-            if (d.isNotBlank()) ctx.drawText(d, 0.654f, 0.548f, 8.0f, 0.04f, align = Paint.Align.CENTER)
-            if (m.isNotBlank()) ctx.drawText(IndoFormat.monthNameIndo(m), 0.715f, 0.548f, 7.8f, 0.08f, align = Paint.Align.CENTER)
-            if (y.isNotBlank()) ctx.drawText(y, 0.805f, 0.548f, 8.0f, 0.07f, align = Paint.Align.CENTER)
+            if (d.isNotBlank()) ctx.drawText(d, 0.741f, 0.4765f, 7.4f, 0.026f, align = Paint.Align.CENTER)
+            if (m.isNotBlank()) ctx.drawText(m, 0.1876f, 0.4898f, 6.2f, 0.016f, align = Paint.Align.CENTER)
+            if (y.isNotBlank()) ctx.drawText(y, 0.272f, 0.4898f, 7.8f, 0.072f, align = Paint.Align.CENTER)
 
+            // P4 line 2: Rp[0.6354..0.7127],- ([0.7314..0.8388] rupiah) at base_ny=0.5247
             val totalBlokir = FormKeys.computeTotalBlokir(ctx.payload)
             if (totalBlokir > 0L) {
-                ctx.drawText(IndoFormat.formatRupiah(totalBlokir), 0.592f, 0.579f, 8.0f, 0.13f, bold = true)
-                ctx.drawText(IndoFormat.terbilang(totalBlokir), 0.728f, 0.579f, 6.8f, 0.12f)
+                ctx.drawText(IndoFormat.formatRupiah(totalBlokir), 0.674f, 0.5230f, 7.6f, 0.074f, bold = true, align = Paint.Align.CENTER)
+                ctx.drawText(IndoFormat.terbilang(totalBlokir), 0.785f, 0.5230f, 6.2f, 0.102f, align = Paint.Align.CENTER)
             }
         }
 
-        // Signature
-        ctx.drawText(ctx.kotaDanTanggalSurat(), 0.095f, 0.692f, 8.6f, 0.24f)
-        ctx.drawSignatureBox(FormKeys.SIG_NASABAH, 0.095f, 0.730f, 0.255f, 0.785f, strokePt = 1.4f)
-        ctx.drawText(ctx.upper(FormKeys.NAMA_LENGKAP), 0.095f, 0.800f, 8.6f, 0.26f, bold = true)
+        // Date dotted line: kota [0.1053..0.2800], tanggal [0.2887..0.4110], base_ny=0.6318
+        ctx.drawText(ctx.get(FormKeys.KOTA_SURAT), 0.193f, 0.6300f, 8.6f, 0.168f, align = Paint.Align.CENTER)
+        ctx.drawText(ctx.get(FormKeys.TGL_SURAT), 0.350f, 0.6300f, 8.6f, 0.118f, align = Paint.Align.CENTER)
+
+        // Signature above dotted line x=0.1053..0.3672, dotLine_ny=0.7559
+        ctx.drawSignatureBox(FormKeys.SIG_NASABAH, 0.115f, 0.672f, 0.355f, 0.738f, strokePt = 1.4f)
+        ctx.drawText(ctx.upper(FormKeys.NAMA_LENGKAP), 0.236f, 0.7536f, 8.6f, 0.258f, bold = true, align = Paint.Align.CENTER)
     }
 
     fun drawBlokirPencairanPage1(ctx: PdfDrawContext) {
@@ -114,8 +123,6 @@ object FormDrawersSecondary {
         ctx.drawText(ctx.get(FormKeys.NOPEN), 0.195f, 0.471f, 8.2f, 0.20f)
 
         ctx.drawRoleSignatureBox(FormKeys.SIG_AO, 0.505f, 0.388f, 0.680f, 0.442f, strokePt = 1.4f)
-        ctx.drawText(ctx.upper(FormKeys.PETUGAS_NAMA), 0.505f, 0.453f, 8.2f, 0.25f, bold = true)
-        ctx.drawText(ctx.get(FormKeys.PETUGAS_NIK), 0.550f, 0.471f, 8.2f, 0.20f)
     }
 
     fun drawDantalAnggota(ctx: PdfDrawContext) {

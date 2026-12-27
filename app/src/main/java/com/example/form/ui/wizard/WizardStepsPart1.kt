@@ -14,15 +14,18 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AccountBalance
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SwapHoriz
 import androidx.compose.material.icons.rounded.Work
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -146,11 +149,19 @@ fun StepIdentitasPribadi(payload: Map<String, String>, onUpdate: (String, String
                 capitalization = KeyboardCapitalization.Characters
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                val npwpDigits = v(FormKeys.NPWP).filter { it.isDigit() }
+                val npwpHelper = when {
+                    npwpDigits.isEmpty() -> "Opsional • 15 digit → kotak lama • 16 digit/NIK → kanan"
+                    npwpDigits.length == 15 -> "15/15 digit lengkap → kotak NPWP"
+                    npwpDigits.length == 16 -> "16/16 digit lengkap → kanan kotak"
+                    npwpDigits.length < 15 -> "${npwpDigits.length}/15 digit (kurang ${15 - npwpDigits.length} digit!)"
+                    else -> "${npwpDigits.length} digit (maksimal 16 digit)"
+                }
                 FormTextField(
                     label = "NPWP (opsional)",
                     value = v(FormKeys.NPWP),
                     onValueChange = { onUpdate(FormKeys.NPWP, it) },
-                    helperText = "15 digit → kotak lama • 16 digit/NIK → kanan kotak",
+                    helperText = npwpHelper,
                     mono = true,
                     modifier = Modifier.weight(1.3f)
                 )
@@ -392,7 +403,8 @@ fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, Strin
         }
 
         SectionCard(
-            title = "Ahli Waris / Kontak Darurat",
+            title = "Ahli Waris",
+            subtitle = "Data ahli waris untuk formulir aplikasi & SPK.",
             icon = Icons.Rounded.Person
         ) {
             FormTextField("NIK Ahli Waris", v(FormKeys.NIK_AHLI_WARIS), { onUpdate(FormKeys.NIK_AHLI_WARIS, it.filter { c -> c.isDigit() }.take(16)) }, keyboardType = KeyboardType.Number, mono = true)
@@ -402,7 +414,7 @@ fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, Strin
                 FormTextField("No. HP Ahli Waris", v(FormKeys.HP_AW), { onUpdate(FormKeys.HP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
                 FormTextField("Telp Rumah", v(FormKeys.TELP_AW), { onUpdate(FormKeys.TELP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
             }
-            FormTextField("Alamat Ahli Waris", v(FormKeys.ALAMAT_AHLI_WARIS), { onUpdate(FormKeys.ALAMAT_AHLI_WARIS, it) }, singleLine = false, capitalization = KeyboardCapitalization.Words)
+            FormTextField("Alamat Ahli Waris", v(FormKeys.ALAMAT_AHLI_WARIS), { onUpdate(FormKeys.ALAMAT_AHLI_WARIS, it) }, singleLine = false, capitalization = KeyboardCapitalization.Characters)
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormTextField("RT / RW", v(FormKeys.RT_RW_AW), { onUpdate(FormKeys.RT_RW_AW, it) }, modifier = Modifier.weight(0.8f))
                 FormTextField("Kelurahan", v(FormKeys.KEL_AW), { onUpdate(FormKeys.KEL_AW, it) }, modifier = Modifier.weight(1.2f))
@@ -412,9 +424,50 @@ fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, Strin
                 FormTextField("Kota / Kab", v(FormKeys.KOTA_AW), { onUpdate(FormKeys.KOTA_AW, it) }, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                FormTextField("Kode Pos", v(FormKeys.KODE_POS_AW), { onUpdate(FormKeys.KODE_POS_AW, it) }, keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
+                FormTextField("Kode Pos", v(FormKeys.KODE_POS_AW), { onUpdate(FormKeys.KODE_POS_AW, it.filter { c -> c.isDigit() }.take(5)) }, keyboardType = KeyboardType.Number, modifier = Modifier.weight(1f))
                 FormTextField("Tinggal Sejak", v(FormKeys.TINGGAL_SEJAK_AW), { onUpdate(FormKeys.TINGGAL_SEJAK_AW, it) }, modifier = Modifier.weight(1f))
             }
+        }
+
+        SectionCard(
+            title = "Pihak Darurat (Tidak Satu Rumah)",
+            subtitle = "Terpisah dari Ahli Waris • khusus bagian Kontak Darurat pada Pembukaan Rekening.",
+            icon = Icons.Rounded.PhoneInTalk
+        ) {
+            OutlinedButton(
+                onClick = {
+                    onUpdate(FormKeys.DARURAT_NAMA, v(FormKeys.NAMA_AHLI_WARIS))
+                    onUpdate(FormKeys.DARURAT_HUBUNGAN, v(FormKeys.HUBUNGAN_AHLI_WARIS))
+                    onUpdate(FormKeys.DARURAT_TELP, v(FormKeys.HP_AW).ifBlank { v(FormKeys.TELP_AW) })
+                    onUpdate(FormKeys.DARURAT_ALAMAT, v(FormKeys.ALAMAT_AHLI_WARIS))
+                    onUpdate(FormKeys.DARURAT_RT_RW, v(FormKeys.RT_RW_AW))
+                    onUpdate(FormKeys.DARURAT_KEL, v(FormKeys.KEL_AW))
+                    onUpdate(FormKeys.DARURAT_KEC, v(FormKeys.KEC_AW))
+                    onUpdate(FormKeys.DARURAT_KOTA, v(FormKeys.KOTA_AW))
+                    onUpdate(FormKeys.DARURAT_KODE_POS, v(FormKeys.KODE_POS_AW).filter { c -> c.isDigit() }.take(5))
+                },
+                shape = RoundedCornerShape(12.dp),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Icon(Icons.Rounded.ContentCopy, contentDescription = "Salin dari Ahli Waris", modifier = Modifier.size(16.dp))
+                Spacer(Modifier.width(8.dp))
+                Text("SALIN DARI AHLI WARIS (OPSIONAL)")
+            }
+            FormTextField("Nama Kontak Darurat", v(FormKeys.DARURAT_NAMA), { onUpdate(FormKeys.DARURAT_NAMA, it) }, capitalization = KeyboardCapitalization.Characters)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Hubungan", v(FormKeys.DARURAT_HUBUNGAN), { onUpdate(FormKeys.DARURAT_HUBUNGAN, it) }, placeholder = "SAUDARA / KERABAT", modifier = Modifier.weight(1f))
+                FormTextField("No. Telepon / HP", v(FormKeys.DARURAT_TELP), { onUpdate(FormKeys.DARURAT_TELP, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
+            }
+            FormTextField("Alamat (Tidak Satu Rumah)", v(FormKeys.DARURAT_ALAMAT), { onUpdate(FormKeys.DARURAT_ALAMAT, it) }, singleLine = false, capitalization = KeyboardCapitalization.Characters)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("RT / RW", v(FormKeys.DARURAT_RT_RW), { onUpdate(FormKeys.DARURAT_RT_RW, it) }, modifier = Modifier.weight(0.8f))
+                FormTextField("Kelurahan", v(FormKeys.DARURAT_KEL), { onUpdate(FormKeys.DARURAT_KEL, it) }, modifier = Modifier.weight(1.2f))
+            }
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormTextField("Kecamatan", v(FormKeys.DARURAT_KEC), { onUpdate(FormKeys.DARURAT_KEC, it) }, modifier = Modifier.weight(1f))
+                FormTextField("Kota / Kab", v(FormKeys.DARURAT_KOTA), { onUpdate(FormKeys.DARURAT_KOTA, it) }, modifier = Modifier.weight(1f))
+            }
+            FormTextField("Kode Pos Darurat", v(FormKeys.DARURAT_KODE_POS), { onUpdate(FormKeys.DARURAT_KODE_POS, it.filter { c -> c.isDigit() }.take(5)) }, keyboardType = KeyboardType.Number, mono = true)
         }
     }
 }
@@ -553,17 +606,16 @@ fun StepPinjamanTtu(payload: Map<String, String>, onUpdate: (String, String) -> 
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormRupiahField("Angsuran Dimuka", v(FormKeys.TTU_ANGSURAN_DIMUKA), { onUpdate(FormKeys.TTU_ANGSURAN_DIMUKA, it) }, modifier = Modifier.weight(1f))
-                FormRupiahField("Setoran Pokok", v(FormKeys.TTU_SETORAN_POKOK), { onUpdate(FormKeys.TTU_SETORAN_POKOK, it) }, modifier = Modifier.weight(1f))
-            }
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormRupiahField("SMK", v(FormKeys.TTU_SMK), { onUpdate(FormKeys.TTU_SMK, it) }, modifier = Modifier.weight(1f))
-                FormRupiahField("Materai", v(FormKeys.TTU_MATERAI), { onUpdate(FormKeys.TTU_MATERAI, it) }, modifier = Modifier.weight(1f))
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Materai", v(FormKeys.TTU_MATERAI), { onUpdate(FormKeys.TTU_MATERAI, it) }, modifier = Modifier.weight(1f))
                 FormRupiahField("Pelunasan Bank Lain", v(FormKeys.TTU_PELUNASAN_BANK), { onUpdate(FormKeys.TTU_PELUNASAN_BANK, it) }, modifier = Modifier.weight(1f))
-                FormRupiahField("Top Up Kopnus", v(FormKeys.TTU_TOPUP_KOPNUS), { onUpdate(FormKeys.TTU_TOPUP_KOPNUS, it) }, modifier = Modifier.weight(1f))
             }
-            FormRupiahField("Blokir Angsuran", v(FormKeys.TTU_BLOKIR_ANGSURAN), { onUpdate(FormKeys.TTU_BLOKIR_ANGSURAN, it) })
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                FormRupiahField("Top Up Kopnus", v(FormKeys.TTU_TOPUP_KOPNUS), { onUpdate(FormKeys.TTU_TOPUP_KOPNUS, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField("Blokir Angsuran", v(FormKeys.TTU_BLOKIR_ANGSURAN), { onUpdate(FormKeys.TTU_BLOKIR_ANGSURAN, it) }, modifier = Modifier.weight(1f))
+            }
 
             Spacer(Modifier.height(4.dp))
             Surface(

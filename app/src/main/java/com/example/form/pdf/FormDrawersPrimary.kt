@@ -257,21 +257,21 @@ object FormDrawersPrimary {
         ctx.drawCheck(0.405f, 0.197f, 6.0f, pend.contains("S1", true) || pend.contains("S-1", true))
         ctx.drawCheck(0.752f, 0.197f, 6.0f, ctx.get(FormKeys.KEWARGANEGARAAN).equals("WNI", true))
 
-        // 17. NPWP: Lama (15 digit -> kotak XX-XXX-XXX-X-XXX-XXX) atau Baru (16 digit/NIK -> setelah kotak terakhir)
+        // 17. NPWP: Lama (15 digit -> kotak XX-XXX-XXX-X-XXX-XXX presisi template) atau Baru (16 digit/NIK -> setelah kotak terakhir)
         val npwpDigits = ctx.get(FormKeys.NPWP).filter { it.isDigit() }
         val nikDigits = ctx.get(FormKeys.NIK).filter { it.isDigit() }
         if (npwpDigits.isNotEmpty()) {
             val isNewNpwpNik = npwpDigits.length >= 16 || (nikDigits.isNotEmpty() && npwpDigits == nikDigits)
             if (isNewNpwpNik) {
-                ctx.drawText(npwpDigits, 0.472f, 0.212f, sizePt = 6.5f, maxWidthN = 0.44f, bold = true)
+                ctx.drawText(npwpDigits, 0.456f, 0.2145f, sizePt = 6.5f, maxWidthN = 0.45f, bold = true)
             } else {
-                val pStep = 0.0152f
-                ctx.drawSpacedChars(npwpDigits.take(2), 0.189f, 0.212f, pStep, 6.2f)
-                if (npwpDigits.length > 2) ctx.drawSpacedChars(npwpDigits.substring(2, minOf(5, npwpDigits.length)), 0.229f, 0.212f, pStep, 6.2f)
-                if (npwpDigits.length > 5) ctx.drawSpacedChars(npwpDigits.substring(5, minOf(8, npwpDigits.length)), 0.283f, 0.212f, pStep, 6.2f)
-                if (npwpDigits.length > 8) ctx.drawSpacedChars(npwpDigits.substring(8, minOf(9, npwpDigits.length)), 0.338f, 0.212f, pStep, 6.2f)
-                if (npwpDigits.length > 9) ctx.drawSpacedChars(npwpDigits.substring(9, minOf(12, npwpDigits.length)), 0.362f, 0.212f, pStep, 6.2f)
-                if (npwpDigits.length > 12) ctx.drawSpacedChars(npwpDigits.substring(12, minOf(15, npwpDigits.length)), 0.417f, 0.212f, pStep, 6.2f)
+                val npwpY = 0.2145f
+                ctx.drawSpacedChars(npwpDigits.take(2), 0.1835f, npwpY, 0.0141f, 6.2f, fieldLabel = "NPWP 1-2")
+                if (npwpDigits.length > 2) ctx.drawSpacedChars(npwpDigits.substring(2, minOf(5, npwpDigits.length)), 0.2213f, npwpY, 0.0136f, 6.2f, fieldLabel = "NPWP 3-5")
+                if (npwpDigits.length > 5) ctx.drawSpacedChars(npwpDigits.substring(5, minOf(8, npwpDigits.length)), 0.2722f, npwpY, 0.0138f, 6.2f, fieldLabel = "NPWP 6-8")
+                if (npwpDigits.length > 8) ctx.drawSpacedChars(npwpDigits.substring(8, minOf(9, npwpDigits.length)), 0.3257f, npwpY, 0.0136f, 6.2f, fieldLabel = "NPWP 9")
+                if (npwpDigits.length > 9) ctx.drawSpacedChars(npwpDigits.substring(9, minOf(12, npwpDigits.length)), 0.3487f, npwpY, 0.0136f, 6.2f, fieldLabel = "NPWP 10-12")
+                if (npwpDigits.length > 12) ctx.drawSpacedChars(npwpDigits.substring(12, minOf(15, npwpDigits.length)), 0.4009f, npwpY, 0.0137f, 6.2f, fieldLabel = "NPWP 13-15")
             }
         }
 
@@ -296,19 +296,18 @@ object FormDrawersPrimary {
         ctx.drawCheck(0.246f, 0.264f, 6.0f, ctx.get(FormKeys.ALAMAT_SURAT).contains("Identitas", true))
         ctx.drawCheck(0.376f, 0.264f, 6.0f, ctx.get(FormKeys.ALAMAT_SURAT).contains("Domisili", true))
 
-        // 24–27. Pihak yang dapat dihubungi dalam keadaan darurat (tidak satu rumah) — dari data Ahli Waris / Kontak Darurat
-        ctx.drawText(ctx.upper(FormKeys.NAMA_AHLI_WARIS), 0.178f, 0.292f, 6.2f, 0.28f)
-        ctx.drawText(ctx.get(FormKeys.HUBUNGAN_AHLI_WARIS), 0.515f, 0.292f, 6.0f, 0.13f)
-        val telpDarurat = ctx.get(FormKeys.HP_AW).ifBlank { ctx.get(FormKeys.TELP_AW) }
-        ctx.drawText(telpDarurat, 0.705f, 0.292f, 6.2f, 0.23f)
-        ctx.drawText(ctx.get(FormKeys.ALAMAT_AHLI_WARIS), 0.178f, 0.305f, 6.1f, 0.34f)
-        ctx.drawText(ctx.get(FormKeys.RT_RW_AW), 0.562f, 0.305f, 6.0f, 0.07f)
-        ctx.drawText(ctx.get(FormKeys.KEL_AW), 0.692f, 0.305f, 6.0f, 0.11f)
-        ctx.drawText(ctx.get(FormKeys.KEC_AW), 0.870f, 0.305f, 6.0f, 0.10f)
-        ctx.drawText(ctx.get(FormKeys.KOTA_AW), 0.692f, 0.318f, 6.0f, 0.12f)
-        val kpAw = ctx.get(FormKeys.KODE_POS_AW).filter { it.isDigit() }.take(5)
-        if (kpAw.isNotEmpty()) {
-            ctx.drawSpacedChars(kpAw, 0.871f, 0.318f, 0.0166f, 6.2f, fieldLabel = "Kode Pos Darurat")
+        // 24–27. Pihak yang dapat dihubungi dalam keadaan darurat (tidak satu rumah) — panel input terpisah dari Ahli Waris
+        ctx.drawText(ctx.upper(FormKeys.DARURAT_NAMA), 0.178f, 0.292f, 6.2f, 0.28f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_HUBUNGAN), 0.515f, 0.292f, 6.0f, 0.13f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_TELP), 0.705f, 0.292f, 6.2f, 0.23f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_ALAMAT), 0.178f, 0.305f, 6.1f, 0.34f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_RT_RW), 0.562f, 0.305f, 6.0f, 0.07f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_KEL), 0.692f, 0.305f, 6.0f, 0.11f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_KEC), 0.870f, 0.305f, 6.0f, 0.10f)
+        ctx.drawText(ctx.get(FormKeys.DARURAT_KOTA), 0.692f, 0.318f, 6.0f, 0.12f)
+        val kpDarurat = ctx.get(FormKeys.DARURAT_KODE_POS).filter { it.isDigit() }.take(5)
+        if (kpDarurat.isNotEmpty()) {
+            ctx.drawSpacedChars(kpDarurat, 0.871f, 0.318f, 0.0166f, 6.2f, fieldLabel = "Kode Pos Darurat")
         }
 
         // DATA PEKERJAAN — hanya 28 (Pekerjaan), 37 (Sumber Dana = Gaji), 38 (Tujuan Rek = Lainnya)
@@ -397,7 +396,7 @@ object FormDrawersPrimary {
             FormKeys.TTU_BLOKIR_ANGSURAN to 0.4367f
         )
         rows.forEach { (key, ny) ->
-            val amt = IndoFormat.parseLongSafe(ctx.get(key))
+            val amt = if (key == FormKeys.TTU_SETORAN_POKOK) 0L else IndoFormat.parseLongSafe(ctx.get(key))
             ctx.drawText(
                 if (amt > 0L) IndoFormat.formatRupiah(amt) else "-",
                 0.321f,

@@ -313,6 +313,17 @@ object FormKeys {
     const val TELP_AW = "telpAw"
     const val HP_AW = "hpAw"
 
+    // Kontak Darurat (tidak satu rumah — terpisah dari Ahli Waris)
+    const val DARURAT_NAMA = "daruratNama"
+    const val DARURAT_HUBUNGAN = "daruratHubungan"
+    const val DARURAT_TELP = "daruratTelp"
+    const val DARURAT_ALAMAT = "daruratAlamat"
+    const val DARURAT_RT_RW = "daruratRtRw"
+    const val DARURAT_KEL = "daruratKel"
+    const val DARURAT_KEC = "daruratKec"
+    const val DARURAT_KOTA = "daruratKota"
+    const val DARURAT_KODE_POS = "daruratKodePos"
+
     // 4. Data Permohonan Pinjaman & Rekening
     const val JENIS_LAYANAN = "jenisLayanan" // Pinjaman Pensiun / Pinjaman Mikro Karyawan Aktif / Lainnya
     const val JENIS_PINJAMAN = "jenisPinjaman" // NEW / TAKE_OVER / TOP_UP / MIKRO
@@ -417,7 +428,7 @@ object FormKeys {
     fun computeTotalBersihTtu(payload: Map<String, String>): Long {
         val plafon = IndoFormat.parseLongSafe(payload[PLAFON].orEmpty())
         val potongan = listOf(
-            TTU_ASURANSI, TTU_PROVISI, TTU_ANGSURAN_DIMUKA, TTU_SETORAN_POKOK,
+            TTU_ASURANSI, TTU_PROVISI, TTU_ANGSURAN_DIMUKA,
             TTU_SMK, TTU_MATERAI, TTU_PELUNASAN_BANK, TTU_TOPUP_KOPNUS, TTU_BLOKIR_ANGSURAN
         ).sumOf { IndoFormat.parseLongSafe(payload[it].orEmpty()) }
         return (plafon - potongan).coerceAtLeast(0L)
@@ -525,7 +536,6 @@ object FormKeys {
             JENIS_PINJAMAN to JenisPinjaman.NEW.name,
             TUJUAN_PINJAMAN to "Konsumsi",
             CARA_PENCAIRAN to "Rekening Milik Sendiri",
-            TTU_SETORAN_POKOK to "50000",
             TTU_MATERAI to "10000",
             ADA_TBO to "false",
             ASABRI_JENIS_KLAIM to "PENSIUN",

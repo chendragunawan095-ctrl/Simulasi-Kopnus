@@ -114,7 +114,10 @@ import com.example.domain.ApkDownloadState
 import com.example.domain.AppUpdateCheckState
 import com.example.domain.AppUpdateChecker
 import com.example.domain.AppUpdateInstaller
+import com.example.domain.InstallProgressEvent
 import com.example.domain.RemoteAppVersion
+import com.example.ui.components.UpdateCompletedDialog
+import com.example.ui.components.UpdateProcessModalOverlay
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Job
 import com.example.ui.theme.KopNavy
@@ -177,21 +180,27 @@ private fun KopnusposApp(
     val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
     var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
     var downloadState by remember { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
+    val installEvent by AppUpdateInstaller.installEvents.collectAsStateWithLifecycle()
     var downloadJob by remember { mutableStateOf<Job?>(null) }
     var hasAutoCheckedUpdate by remember { mutableStateOf(false) }
     var showUpdateDialog by remember { mutableStateOf(false) }
+    var showUpdateCompletedDialog by remember { mutableStateOf(false) }
 
     val unknownSourcesLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.StartActivityForResult()
     ) {
         val ready = downloadState as? ApkDownloadState.ReadyToInstall
         if (ready != null && AppUpdateInstaller.canRequestPackageInstalls(context)) {
-            AppUpdateInstaller.launchApkInstaller(context, ready.apkFile)
+            coroutineScope.launch {
+                AppUpdateInstaller.launchSessionInstaller(context, ready.apkFile)
+            }
         }
     }
 
     fun startInAppDownload(remote: RemoteAppVersion) {
         if (downloadState is ApkDownloadState.Downloading) return
+        AppUpdateInstaller.resetInstallEvent()
+        showUpdateDialog = false
         downloadJob?.cancel()
         downloadState = ApkDownloadState.Downloading(progress = 0f, downloadedBytes = 0L, totalBytes = -1L)
         downloadJob = coroutineScope.launch {
@@ -206,12 +215,15 @@ private fun KopnusposApp(
                         sizeBytes = apkFile.length()
                     )
                     if (AppUpdateInstaller.canRequestPackageInstalls(context)) {
-                        AppUpdateInstaller.launchApkInstaller(context, apkFile)
+                        AppUpdateInstaller.launchSessionInstaller(context, apkFile)
+                    } else {
+                        showUpdateDialog = true
                     }
                 }.onFailure { err ->
                     downloadState = ApkDownloadState.Failed(
-                        err.localizedMessage ?: "Gagal mengunduh file APK."
+                        err.localizedMessage ?: "Gagal mengunduh pembaruan."
                     )
+                    showUpdateDialog = true
                 }
             } catch (_: CancellationException) {
                 downloadState = ApkDownloadState.Idle
@@ -224,6 +236,7 @@ private fun KopnusposApp(
     fun cancelInAppDownload() {
         downloadJob?.cancel()
         downloadJob = null
+        AppUpdateInstaller.resetInstallEvent()
         AppUpdateInstaller.cleanupDownloadedApks(context)
         downloadState = ApkDownloadState.Idle
     }
@@ -233,24 +246,37 @@ private fun KopnusposApp(
             startInAppDownload(ready.remote)
             return
         }
+        showUpdateDialog = false
         if (AppUpdateInstaller.canRequestPackageInstalls(context)) {
-            AppUpdateInstaller.launchApkInstaller(context, ready.apkFile)
+            coroutineScope.launch {
+                AppUpdateInstaller.launchSessionInstaller(context, ready.apkFile)
+            }
         } else {
             unknownSourcesLauncher.launch(AppUpdateInstaller.createUnknownSourcesIntent(context))
         }
     }
 
     fun cleanupTempApk() {
+        AppUpdateInstaller.resetInstallEvent()
         AppUpdateInstaller.cleanupDownloadedApks(context)
         downloadState = ApkDownloadState.Idle
         coroutineScope.launch {
-            snackbarHostState.showSnackbar("File APK sementara telah dihapus.")
+            snackbarHostState.showSnackbar("File pembaruan sementara telah dihapus.")
         }
     }
 
     LaunchedEffect(Unit) {
         if (AppUpdateInstaller.consumeCleanedNotice(context)) {
-            snackbarHostState.showSnackbar("Update selesai! File APK sementara sudah dihapus otomatis.")
+            showUpdateCompletedDialog = true
+        }
+    }
+
+    LaunchedEffect(installEvent) {
+        if (installEvent is InstallProgressEvent.Success) {
+            AppUpdateInstaller.resetInstallEvent()
+            downloadState = ApkDownloadState.Idle
+            showUpdateDialog = false
+            showUpdateCompletedDialog = true
         }
     }
 
@@ -613,17 +639,42 @@ private fun KopnusposApp(
     }
 
     val availableUpdate = updateState as? AppUpdateCheckState.UpdateAvailable
-    if (showUpdateDialog && availableUpdate != null) {
+    val isOverlayActive = downloadState is ApkDownloadState.Downloading ||
+        installEvent is InstallProgressEvent.PreparingSession ||
+        installEvent is InstallProgressEvent.AwaitingConfirmation ||
+        installEvent is InstallProgressEvent.Cancelled ||
+        installEvent is InstallProgressEvent.Failed
+
+    // Dedicated animated overlay while downloading, installing, or handling install feedback
+    if (isOverlayActive) {
+        UpdateProcessModalOverlay(
+            targetVersionName = availableUpdate?.remote?.versionName,
+            downloadState = downloadState,
+            installEvent = installEvent,
+            onCancelDownload = ::cancelInAppDownload,
+            onRetryInstall = {
+                AppUpdateInstaller.resetInstallEvent()
+                val ready = downloadState as? ApkDownloadState.ReadyToInstall
+                if (ready != null) {
+                    installReadyApk(ready)
+                } else if (availableUpdate != null) {
+                    startInAppDownload(availableUpdate.remote)
+                }
+            },
+            onDismissError = {
+                AppUpdateInstaller.resetInstallEvent()
+            }
+        )
+    }
+
+    if (showUpdateDialog && availableUpdate != null && !isOverlayActive) {
         val remote = availableUpdate.remote
         val dl = downloadState
-        val isDownloading = dl is ApkDownloadState.Downloading
         val canInstallNow = AppUpdateInstaller.canRequestPackageInstalls(context)
         AlertDialog(
             onDismissRequest = {
-                if (!isDownloading) {
-                    AppUpdateChecker.dismissVersionCode(context, remote.versionCode)
-                    showUpdateDialog = false
-                }
+                AppUpdateChecker.dismissVersionCode(context, remote.versionCode)
+                showUpdateDialog = false
             },
             icon = {
                 Icon(
@@ -654,11 +705,6 @@ private fun KopnusposApp(
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )
-                    Text(
-                        text = "APK diunduh privat di dalam aplikasi dan terhapus otomatis setelah instalasi selesai.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.primary
-                    )
                     if (availableUpdate.isSignatureMismatch) {
                         Surface(
                             shape = RoundedCornerShape(10.dp),
@@ -685,33 +731,6 @@ private fun KopnusposApp(
                         }
                     }
                     when (dl) {
-                        is ApkDownloadState.Downloading -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                if (dl.progress != null) {
-                                    LinearProgressIndicator(
-                                        progress = { dl.progress },
-                                        color = KopOrange,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                } else {
-                                    LinearProgressIndicator(
-                                        color = KopOrange,
-                                        modifier = Modifier.fillMaxWidth()
-                                    )
-                                }
-                                val pctText = dl.progress?.let { "${(it * 100).toInt()}% • " }.orEmpty()
-                                val sizeText = if (dl.totalBytes > 0L) {
-                                    "${AppUpdateInstaller.formatMegabytes(dl.downloadedBytes)} / ${AppUpdateInstaller.formatMegabytes(dl.totalBytes)}"
-                                } else {
-                                    AppUpdateInstaller.formatMegabytes(dl.downloadedBytes)
-                                }
-                                Text(
-                                    text = "Mengunduh… $pctText$sizeText",
-                                    style = MaterialTheme.typography.labelMedium,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                                )
-                            }
-                        }
                         is ApkDownloadState.ReadyToInstall -> {
                             Surface(
                                 shape = RoundedCornerShape(10.dp),
@@ -720,9 +739,9 @@ private fun KopnusposApp(
                             ) {
                                 Text(
                                     text = if (canInstallNow) {
-                                        "APK siap dipasang (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). File akan terhapus otomatis setelah update selesai."
+                                        "Pembaruan siap dipasang (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). File sementara akan terhapus otomatis setelah selesai."
                                     } else {
-                                        "APK siap (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). Aktifkan izin pemasangan aplikasi sekali saja untuk langsung memperbarui."
+                                        "Pembaruan siap (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). Aktifkan izin pemasangan sekali saja untuk langsung memperbarui."
                                     },
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onTertiaryContainer,
@@ -737,22 +756,12 @@ private fun KopnusposApp(
                                 color = MaterialTheme.colorScheme.error
                             )
                         }
-                        ApkDownloadState.Idle -> Unit
+                        else -> Unit
                     }
                 }
             },
             confirmButton = {
                 when (dl) {
-                    is ApkDownloadState.Downloading -> {
-                        OutlinedButton(
-                            onClick = ::cancelInAppDownload,
-                            modifier = Modifier.testTag("update_dialog_cancel_download_button")
-                        ) {
-                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Batalkan")
-                        }
-                    }
                     is ApkDownloadState.ReadyToInstall -> {
                         Button(
                             onClick = { installReadyApk(dl) },
@@ -790,7 +799,7 @@ private fun KopnusposApp(
                         Spacer(Modifier.width(4.dp))
                         Text("Hapus File")
                     }
-                } else if (!isDownloading) {
+                } else {
                     TextButton(
                         onClick = {
                             AppUpdateChecker.dismissVersionCode(context, remote.versionCode)
@@ -802,6 +811,12 @@ private fun KopnusposApp(
                     }
                 }
             }
+        )
+    }
+
+    if (showUpdateCompletedDialog) {
+        UpdateCompletedDialog(
+            onDismiss = { showUpdateCompletedDialog = false }
         )
     }
 }

@@ -1,8 +1,10 @@
 package com.example.domain
 
+import android.app.PendingIntent
 import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
+import android.content.pm.PackageInstaller
 import android.net.Uri
 import android.os.Build
 import android.provider.Settings
@@ -12,6 +14,9 @@ import com.example.BuildConfig
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ensureActive
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
@@ -36,7 +41,17 @@ sealed interface ApkDownloadState {
     data class Failed(val message: String) : ApkDownloadState
 }
 
+sealed interface InstallProgressEvent {
+    data object Idle : InstallProgressEvent
+    data object PreparingSession : InstallProgressEvent
+    data object AwaitingConfirmation : InstallProgressEvent
+    data object Success : InstallProgressEvent
+    data object Cancelled : InstallProgressEvent
+    data class Failed(val message: String) : InstallProgressEvent
+}
+
 object AppUpdateInstaller {
+    const val ACTION_INSTALL_STATUS = "com.example.action.UPDATE_INSTALL_STATUS"
     private const val UPDATES_DIR = "updates"
     private const val PREFS_NAME = "kopnus_update_prefs"
     private const val KEY_PENDING_VERSION_CODE = "pending_apk_version_code"
@@ -44,6 +59,30 @@ object AppUpdateInstaller {
     private const val MIN_VALID_APK_BYTES = 100_000L
     private const val MAX_REDIRECTS = 5
     private const val STALE_APK_AGE_MS = 30 * 60 * 1000L
+    private const val STATUS_PENDING_INTENT_REQUEST_CODE = 9401
+
+    private val _installEvents = MutableStateFlow<InstallProgressEvent>(InstallProgressEvent.Idle)
+    val installEvents: StateFlow<InstallProgressEvent> = _installEvents.asStateFlow()
+
+    fun onInstallAwaitingUserAction() {
+        _installEvents.value = InstallProgressEvent.AwaitingConfirmation
+    }
+
+    fun onInstallSuccess() {
+        _installEvents.value = InstallProgressEvent.Success
+    }
+
+    fun onInstallCancelled() {
+        _installEvents.value = InstallProgressEvent.Cancelled
+    }
+
+    fun onInstallFailed(message: String) {
+        _installEvents.value = InstallProgressEvent.Failed(message)
+    }
+
+    fun resetInstallEvent() {
+        _installEvents.value = InstallProgressEvent.Idle
+    }
 
     private fun getUpdatesDir(context: Context): File =
         File(context.cacheDir, UPDATES_DIR).apply { if (!exists()) mkdirs() }
@@ -86,12 +125,11 @@ object AppUpdateInstaller {
         onProgress: (ApkDownloadState.Downloading) -> Unit
     ): Result<File> = withContext(Dispatchers.IO) {
         val dir = getUpdatesDir(context)
-        // Wipe any older cached APK before starting a new download.
         dir.listFiles()?.forEach { file -> runCatching { file.delete() } }
 
         val targetUrlStr = remote.downloadUrl.takeIf { it.startsWith("https://", ignoreCase = true) }
             ?: return@withContext Result.failure(
-                IllegalArgumentException("Tautan unduhan APK tidak valid (wajib HTTPS).")
+                IllegalArgumentException("Tautan unduhan pembaruan tidak valid.")
             )
 
         val partFile = File(dir, "kopnus_update_${remote.versionCode}.part")
@@ -120,7 +158,7 @@ object AppUpdateInstaller {
                     connection = null
                     if (redirects >= MAX_REDIRECTS || location.isEmpty()) {
                         return@withContext Result.failure(
-                            IllegalStateException("Terlalu banyak pengalihan saat mengunduh APK.")
+                            IllegalStateException("Terlalu banyak pengalihan saat mengunduh pembaruan.")
                         )
                     }
                     val nextUrl = URL(URL(currentUrl), location).toString()
@@ -139,7 +177,7 @@ object AppUpdateInstaller {
                             if (code == 404) {
                                 "File pembaruan belum tersedia saat ini. Coba lagi nanti atau hubungi admin."
                             } else {
-                                "Gagal mengunduh APK (kode HTTP $code)."
+                                "Gagal mengunduh pembaruan (kode HTTP $code)."
                             }
                         )
                     )
@@ -191,7 +229,7 @@ object AppUpdateInstaller {
             if (downloaded < MIN_VALID_APK_BYTES || !isValidZipHeader(partFile)) {
                 partFile.delete()
                 return@withContext Result.failure(
-                    IllegalStateException("File yang diunduh bukan paket APK yang valid.")
+                    IllegalStateException("File yang diunduh bukan paket aplikasi yang valid.")
                 )
             }
 
@@ -217,7 +255,7 @@ object AppUpdateInstaller {
             runCatching { partFile.delete() }
             runCatching { finalFile.delete() }
             val msg = e.localizedMessage?.takeIf { it.isNotBlank() }
-                ?: "Gagal mengunduh file APK. Pastikan koneksi internet stabil."
+                ?: "Gagal mengunduh pembaruan. Pastikan koneksi internet stabil."
             Result.failure(IllegalStateException(msg))
         } finally {
             connection?.disconnect()
@@ -236,9 +274,93 @@ object AppUpdateInstaller {
         }
     }
 
+    /**
+     * Installs using Android's modern PackageInstaller Session API so the confirmation sheet
+     * looks cleaner (no raw .apk filename) and status callbacks drive our animated update UI.
+     * Falls back automatically to legacy FileProvider viewer if session creation fails on an OEM ROM.
+     */
+    suspend fun launchSessionInstaller(context: Context, apkFile: File): Boolean {
+        if (!apkFile.exists()) {
+            _installEvents.value = InstallProgressEvent.Failed("File pembaruan sementara tidak ditemukan. Silakan unduh ulang.")
+            return false
+        }
+        _installEvents.value = InstallProgressEvent.PreparingSession
+        return withContext(Dispatchers.IO) {
+            var session: PackageInstaller.Session? = null
+            var sessionId = -1
+            try {
+                val appContext = context.applicationContext
+                val packageInstaller = appContext.packageManager.packageInstaller
+                val params = PackageInstaller.SessionParams(PackageInstaller.SessionParams.MODE_FULL_INSTALL).apply {
+                    setAppPackageName(appContext.packageName)
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                        setRequireUserAction(PackageInstaller.SessionParams.USER_ACTION_NOT_REQUIRED)
+                    }
+                    setSize(apkFile.length())
+                }
+
+                sessionId = packageInstaller.createSession(params)
+                session = packageInstaller.openSession(sessionId)
+
+                FileInputStream(apkFile).use { input ->
+                    session.openWrite("kopnus_update", 0, apkFile.length()).use { output ->
+                        val buffer = ByteArray(64 * 1024)
+                        while (true) {
+                            coroutineContext.ensureActive()
+                            val read = input.read(buffer)
+                            if (read <= 0) break
+                            output.write(buffer, 0, read)
+                        }
+                        session.fsync(output)
+                    }
+                }
+
+                val callbackIntent = Intent(appContext, UpdateInstallStatusReceiver::class.java).apply {
+                    action = ACTION_INSTALL_STATUS
+                }
+                val flags = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_MUTABLE
+                } else {
+                    PendingIntent.FLAG_UPDATE_CURRENT
+                }
+                val pendingIntent = PendingIntent.getBroadcast(
+                    appContext,
+                    STATUS_PENDING_INTENT_REQUEST_CODE,
+                    callbackIntent,
+                    flags
+                )
+                session.commit(pendingIntent.intentSender)
+                session.close()
+                session = null
+                true
+            } catch (e: CancellationException) {
+                if (sessionId >= 0) {
+                    runCatching { context.applicationContext.packageManager.packageInstaller.abandonSession(sessionId) }
+                }
+                _installEvents.value = InstallProgressEvent.Idle
+                throw e
+            } catch (_: Exception) {
+                runCatching { session?.close() }
+                if (sessionId >= 0) {
+                    runCatching { context.applicationContext.packageManager.packageInstaller.abandonSession(sessionId) }
+                }
+                // Seamless fallback to FileProvider APK viewer on restrictive ROMs
+                withContext(Dispatchers.Main) {
+                    val ok = launchApkInstaller(context, apkFile)
+                    if (!ok) {
+                        _installEvents.value = InstallProgressEvent.Failed("Gagal membuka pemasang pembaruan.")
+                    } else {
+                        _installEvents.value = InstallProgressEvent.AwaitingConfirmation
+                    }
+                    ok
+                }
+            }
+        }
+    }
+
     fun launchApkInstaller(context: Context, apkFile: File): Boolean {
         if (!apkFile.exists()) {
-            Toast.makeText(context, "File APK sementara tidak ditemukan. Silakan unduh ulang.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "File pembaruan sementara tidak ditemukan. Silakan unduh ulang.", Toast.LENGTH_SHORT).show()
             return false
         }
         return try {
@@ -258,7 +380,7 @@ object AppUpdateInstaller {
             Toast.makeText(context, "Pemasang paket Android tidak ditemukan di perangkat ini.", Toast.LENGTH_SHORT).show()
             false
         } catch (_: Exception) {
-            Toast.makeText(context, "Gagal membuka pemasang APK. Coba izinkan sumber tidak dikenal.", Toast.LENGTH_SHORT).show()
+            Toast.makeText(context, "Gagal membuka pemasang. Coba izinkan sumber tidak dikenal.", Toast.LENGTH_SHORT).show()
             false
         }
     }
@@ -276,6 +398,9 @@ object AppUpdateInstaller {
         val editor = prefs(context).edit().remove(KEY_PENDING_VERSION_CODE)
         if (markAsUpdated && deleted > 0) {
             editor.putBoolean(KEY_SHOW_CLEANED_NOTICE, true)
+        } else if (markAsUpdated) {
+            // Even if directory was already empty (e.g. second cleanup call), keep flag if previously marked
+            // only when pendingCode matched. Don't overwrite existing true value.
         }
         editor.apply()
         return deleted
@@ -287,12 +412,13 @@ object AppUpdateInstaller {
      */
     fun cleanupCompletedOrStaleApks(context: Context): Int {
         val dir = File(context.cacheDir, UPDATES_DIR)
-        if (!dir.exists()) return 0
-
         val pendingCode = prefs(context).getInt(KEY_PENDING_VERSION_CODE, 0)
         if (pendingCode in 1..BuildConfig.VERSION_CODE) {
-            return cleanupDownloadedApks(context, markAsUpdated = true)
+            val count = cleanupDownloadedApks(context, markAsUpdated = true)
+            prefs(context).edit().putBoolean(KEY_SHOW_CLEANED_NOTICE, true).apply()
+            return count
         }
+        if (!dir.exists()) return 0
 
         val now = System.currentTimeMillis()
         var deleted = 0

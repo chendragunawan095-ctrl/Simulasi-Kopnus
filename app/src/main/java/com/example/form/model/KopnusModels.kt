@@ -463,6 +463,305 @@ object FormKeys {
     fun isTakeOver(payload: Map<String, String>): Boolean =
         JenisPinjaman.safeParse(payload[JENIS_PINJAMAN]) == JenisPinjaman.TAKE_OVER
 
+    fun isJenisPensiunJandaDuda(payload: Map<String, String>): Boolean {
+        val jp = payload[JENIS_PENSIUN].orEmpty().trim()
+        return jp.equals("Janda", true) || jp.equals("Duda", true)
+    }
+
+    fun isSpouseDisabled(payload: Map<String, String>): Boolean {
+        if (isJenisPensiunJandaDuda(payload)) return true
+        val sk = payload[STATUS_KAWIN].orEmpty().trim()
+        return sk.equals("Belum Kawin", true) ||
+            sk.equals("Cerai Hidup", true) ||
+            sk.equals("Cerai Mati", true) ||
+            sk.equals("Janda", true) ||
+            sk.equals("Duda", true)
+    }
+
+    fun isSpouseHubungan(hubungan: String): Boolean {
+        val h = hubungan.trim().uppercase()
+        return h == "ISTRI" || h == "SUAMI" || h == "SUAMI/ISTRI" || h == "PASANGAN"
+    }
+
+    fun spouseLabel(payload: Map<String, String>): String =
+        if (payload[JENIS_KELAMIN].orEmpty().equals("P", true)) "SUAMI" else "ISTRI"
+
+    fun defaultAhliWarisHubungan(payload: Map<String, String>): String =
+        if (isSpouseDisabled(payload)) "ANAK KANDUNG" else spouseLabel(payload)
+
+    /**
+     * Single source of truth for bidirectional / cascading links between form fields.
+     * Mirrors values when the target field is blank or still matched the previous source value,
+     * so manual overrides are never overwritten unexpectedly.
+     */
+    fun applyRelationalSync(
+        previous: Map<String, String>,
+        key: String,
+        value: String
+    ): MutableMap<String, String> {
+        val next = previous.toMutableMap().apply { put(key, value) }
+
+        fun mirror(targetKey: String, oldSource: String, newSource: String) {
+            val curr = next[targetKey].orEmpty()
+            val shouldSync = curr.isBlank() || (oldSource.isNotBlank() && curr.equals(oldSource, ignoreCase = true))
+            if (shouldSync) {
+                next[targetKey] = newSource
+            }
+        }
+
+        fun mirrorMoney(targetKey: String, oldSource: String, newSource: String) {
+            val curr = next[targetKey].orEmpty().filter { it.isDigit() }
+            val oldDigits = oldSource.filter { it.isDigit() }
+            val shouldSync = curr.isBlank() || curr == "0" || (oldDigits.isNotBlank() && curr == oldDigits)
+            if (shouldSync) {
+                next[targetKey] = newSource
+            }
+        }
+
+        val wasSpouseDisabled = isSpouseDisabled(previous)
+        val oldNamaPasangan = previous[NAMA_PASANGAN].orEmpty()
+        val oldNikPasangan = previous[NIK_PASANGAN].orEmpty()
+        val oldAlamatPasangan = previous[ALAMAT_PASANGAN].orEmpty()
+        val oldHubAw = previous[HUBUNGAN_AHLI_WARIS].orEmpty()
+
+        when (key) {
+            KATEGORI_PENSIUNAN -> {
+                next[MITRA_BAYAR] = if (value == KATEGORI_ASABRI) "ASABRI" else "TASPEN"
+                if (next[PEKERJAAN].isNullOrBlank()) next[PEKERJAAN] = "Pensiunan"
+            }
+
+            MITRA_BAYAR -> {
+                if (value.uppercase().contains("ASABRI")) {
+                    next[KATEGORI_PENSIUNAN] = KATEGORI_ASABRI
+                } else if (value.uppercase().contains("TASPEN")) {
+                    next[KATEGORI_PENSIUNAN] = KATEGORI_PNS_TASPEN
+                }
+            }
+
+            GAJI_DI_KANTOR_POS -> {
+                if (value == "true") {
+                    next[KANTOR_BAYAR_MANFAAT] = "PT POS INDONESIA"
+                } else {
+                    if (next[KANTOR_BAYAR_MANFAAT].orEmpty().equals("PT POS INDONESIA", true)) {
+                        next[KANTOR_BAYAR_MANFAAT] = ""
+                    }
+                    val kb = next[KANTOR_BAYAR_MANFAAT].orEmpty()
+                    if (kb.isNotBlank() && !kb.equals("PT POS INDONESIA", true) && next[MUTASI_BAYAR_LAMA].isNullOrBlank()) {
+                        next[MUTASI_BAYAR_LAMA] = kb
+                    }
+                }
+            }
+
+            JENIS_PENSIUN -> {
+                if (value.equals("Janda", true) || value.equals("Duda", true)) {
+                    if (next[STATUS_KAWIN].isNullOrBlank() || next[STATUS_KAWIN].equals("Kawin", true)) {
+                        next[STATUS_KAWIN] = "Cerai Mati"
+                    }
+                    if (oldHubAw.isBlank() || isSpouseHubungan(oldHubAw)) {
+                        next[HUBUNGAN_AHLI_WARIS] = "ANAK KANDUNG"
+                        if (oldNamaPasangan.isNotBlank() && next[NAMA_AHLI_WARIS].orEmpty().equals(oldNamaPasangan, true)) {
+                            next[NAMA_AHLI_WARIS] = ""
+                        }
+                        if (oldNikPasangan.isNotBlank() && next[NIK_AHLI_WARIS].orEmpty() == oldNikPasangan) {
+                            next[NIK_AHLI_WARIS] = ""
+                        }
+                        if (oldAlamatPasangan.isNotBlank() && next[ALAMAT_AHLI_WARIS].orEmpty().equals(oldAlamatPasangan, true)) {
+                            next[ALAMAT_AHLI_WARIS] = ""
+                        }
+                    }
+                } else if (value.equals("Sendiri", true) && !isSpouseDisabled(next)) {
+                    if (oldHubAw.isBlank() || oldHubAw.equals("ANAK KANDUNG", true)) {
+                        next[HUBUNGAN_AHLI_WARIS] = spouseLabel(next)
+                    }
+                }
+            }
+
+            STATUS_KAWIN -> {
+                val nowDisabled = isSpouseDisabled(next)
+                if (nowDisabled) {
+                    if (oldHubAw.isBlank() || isSpouseHubungan(oldHubAw)) {
+                        next[HUBUNGAN_AHLI_WARIS] = "ANAK KANDUNG"
+                        if (!wasSpouseDisabled) {
+                            if (oldNamaPasangan.isNotBlank() && next[NAMA_AHLI_WARIS].orEmpty().equals(oldNamaPasangan, true)) {
+                                next[NAMA_AHLI_WARIS] = ""
+                            }
+                            if (oldNikPasangan.isNotBlank() && next[NIK_AHLI_WARIS].orEmpty() == oldNikPasangan) {
+                                next[NIK_AHLI_WARIS] = ""
+                            }
+                            if (oldAlamatPasangan.isNotBlank() && next[ALAMAT_AHLI_WARIS].orEmpty().equals(oldAlamatPasangan, true)) {
+                                next[ALAMAT_AHLI_WARIS] = ""
+                            }
+                        }
+                    }
+                } else {
+                    if (oldHubAw.isBlank() || oldHubAw.equals("ANAK KANDUNG", true)) {
+                        next[HUBUNGAN_AHLI_WARIS] = spouseLabel(next)
+                    }
+                }
+            }
+
+            JENIS_KELAMIN -> {
+                if (!isSpouseDisabled(next) && (oldHubAw.isBlank() || isSpouseHubungan(oldHubAw))) {
+                    next[HUBUNGAN_AHLI_WARIS] = spouseLabel(next)
+                }
+            }
+
+            NAMA_PASANGAN -> {
+                if (!isSpouseDisabled(next)) {
+                    val hub = next[HUBUNGAN_AHLI_WARIS].orEmpty()
+                    if (hub.isBlank() || isSpouseHubungan(hub)) {
+                        if (hub.isBlank()) next[HUBUNGAN_AHLI_WARIS] = spouseLabel(next)
+                        mirror(NAMA_AHLI_WARIS, oldNamaPasangan, value)
+                    }
+                }
+            }
+
+            NIK_PASANGAN -> {
+                if (!isSpouseDisabled(next)) {
+                    val hub = next[HUBUNGAN_AHLI_WARIS].orEmpty()
+                    if (hub.isBlank() || isSpouseHubungan(hub)) {
+                        mirror(NIK_AHLI_WARIS, oldNikPasangan, value)
+                    }
+                }
+            }
+
+            ALAMAT_PASANGAN -> {
+                if (!isSpouseDisabled(next)) {
+                    val hub = next[HUBUNGAN_AHLI_WARIS].orEmpty()
+                    if (hub.isBlank() || isSpouseHubungan(hub)) {
+                        mirror(ALAMAT_AHLI_WARIS, oldAlamatPasangan, value)
+                    }
+                }
+            }
+
+            NO_SK_PENSIUN -> {
+                mirror(TTPJ_ITEM_1_NOMOR, previous[NO_SK_PENSIUN].orEmpty(), value)
+            }
+
+            TTPJ_ITEM_1_NOMOR -> {
+                mirror(NO_SK_PENSIUN, previous[TTPJ_ITEM_1_NOMOR].orEmpty(), value)
+            }
+
+            TTPJ_ENABLED -> {
+                if (value == "true") {
+                    if (next[TTPJ_ITEM_1_JENIS].isNullOrBlank()) next[TTPJ_ITEM_1_JENIS] = "SK Pensiun"
+                    if (next[TTPJ_ITEM_1_NOMOR].isNullOrBlank() && !next[NO_SK_PENSIUN].isNullOrBlank()) {
+                        next[TTPJ_ITEM_1_NOMOR] = next[NO_SK_PENSIUN].orEmpty()
+                    }
+                }
+            }
+
+            NO_REK_OREN -> {
+                mirror(MUTASI_NOREK_BARU, previous[NO_REK_OREN].orEmpty(), value)
+            }
+
+            MUTASI_NOREK_BARU -> {
+                mirror(NO_REK_OREN, previous[MUTASI_NOREK_BARU].orEmpty(), value)
+            }
+
+            KANTOR_BAYAR_MANFAAT -> {
+                if (!isGajiDiKantorPos(next) && !value.equals("PT POS INDONESIA", true)) {
+                    mirror(MUTASI_BAYAR_LAMA, previous[KANTOR_BAYAR_MANFAAT].orEmpty(), value)
+                }
+            }
+
+            MUTASI_BAYAR_LAMA -> {
+                if (!isGajiDiKantorPos(next)) {
+                    mirror(KANTOR_BAYAR_MANFAAT, previous[MUTASI_BAYAR_LAMA].orEmpty(), value)
+                }
+            }
+
+            TTU_PELUNASAN_BANK -> {
+                mirrorMoney(DANTAL_NOMINAL, previous[TTU_PELUNASAN_BANK].orEmpty(), value)
+            }
+
+            DANTAL_NOMINAL -> {
+                mirrorMoney(TTU_PELUNASAN_BANK, previous[DANTAL_NOMINAL].orEmpty(), value)
+            }
+
+            KOTA_SURAT -> {
+                val oldKota = previous[KOTA_SURAT].orEmpty()
+                mirror(ExtraFormKeys.SKG_KANTOR_POS, oldKota, value)
+                mirror(ExtraFormKeys.SKG_JURU_BAYAR, oldKota, value)
+                mirror(DANTAL_CABANG, oldKota, value)
+            }
+
+            ExtraFormKeys.SKG_ENABLED -> {
+                if (value == "true") {
+                    val kota = next[KOTA_SURAT].orEmpty()
+                    if (kota.isNotBlank()) {
+                        if (next[ExtraFormKeys.SKG_KANTOR_POS].isNullOrBlank()) {
+                            next[ExtraFormKeys.SKG_KANTOR_POS] = kota
+                        }
+                        if (next[ExtraFormKeys.SKG_JURU_BAYAR].isNullOrBlank()) {
+                            next[ExtraFormKeys.SKG_JURU_BAYAR] = kota
+                        }
+                    }
+                }
+            }
+
+            MENGETAHUI_NAMA -> {
+                mirror(DANTAL_TRANSFER_NAMA, previous[MENGETAHUI_NAMA].orEmpty(), value)
+            }
+
+            MENGETAHUI_JABATAN -> {
+                mirror(DANTAL_TRANSFER_JABATAN, previous[MENGETAHUI_JABATAN].orEmpty(), value)
+            }
+
+            GAJI_PENSIUN -> {
+                mirrorMoney(GAJI_BERSIH, previous[GAJI_PENSIUN].orEmpty(), value)
+            }
+        }
+        return next
+    }
+
+    /**
+     * Populates blank linked fields when opening an existing draft or starting from simulation prefill.
+     */
+    fun applyInitialLinks(payload: Map<String, String>): Map<String, String> {
+        val next = payload.toMutableMap()
+        if (next[HUBUNGAN_AHLI_WARIS].isNullOrBlank()) {
+            next[HUBUNGAN_AHLI_WARIS] = defaultAhliWarisHubungan(next)
+        }
+        if (next[TTPJ_ITEM_1_NOMOR].isNullOrBlank() && !next[NO_SK_PENSIUN].isNullOrBlank()) {
+            next[TTPJ_ITEM_1_NOMOR] = next[NO_SK_PENSIUN].orEmpty()
+        }
+        if (next[TTPJ_ENABLED] == "true" && next[TTPJ_ITEM_1_JENIS].isNullOrBlank()) {
+            next[TTPJ_ITEM_1_JENIS] = "SK Pensiun"
+        }
+        if (next[MUTASI_NOREK_BARU].isNullOrBlank() && !next[NO_REK_OREN].isNullOrBlank()) {
+            next[MUTASI_NOREK_BARU] = next[NO_REK_OREN].orEmpty()
+        }
+        if (!isGajiDiKantorPos(next)) {
+            val kb = next[KANTOR_BAYAR_MANFAAT].orEmpty()
+            if (next[MUTASI_BAYAR_LAMA].isNullOrBlank() && kb.isNotBlank() && !kb.equals("PT POS INDONESIA", true)) {
+                next[MUTASI_BAYAR_LAMA] = kb
+            }
+        }
+        val ttuPel = IndoFormat.parseLongSafe(next[TTU_PELUNASAN_BANK].orEmpty())
+        val dantal = IndoFormat.parseLongSafe(next[DANTAL_NOMINAL].orEmpty())
+        if (dantal == 0L && ttuPel > 0L) {
+            next[DANTAL_NOMINAL] = ttuPel.toString()
+        } else if (ttuPel == 0L && dantal > 0L) {
+            next[TTU_PELUNASAN_BANK] = dantal.toString()
+        }
+        val kota = next[KOTA_SURAT].orEmpty()
+        if (kota.isNotBlank()) {
+            if (next[ExtraFormKeys.SKG_KANTOR_POS].isNullOrBlank()) next[ExtraFormKeys.SKG_KANTOR_POS] = kota
+            if (next[ExtraFormKeys.SKG_JURU_BAYAR].isNullOrBlank()) next[ExtraFormKeys.SKG_JURU_BAYAR] = kota
+        }
+        if (next[GAJI_BERSIH].isNullOrBlank() && IndoFormat.parseLongSafe(next[GAJI_PENSIUN].orEmpty()) > 0L) {
+            next[GAJI_BERSIH] = next[GAJI_PENSIUN].orEmpty()
+        }
+        if (next[DANTAL_TRANSFER_NAMA].isNullOrBlank() && !next[MENGETAHUI_NAMA].isNullOrBlank()) {
+            next[DANTAL_TRANSFER_NAMA] = next[MENGETAHUI_NAMA].orEmpty()
+        }
+        if (next[DANTAL_TRANSFER_JABATAN].isNullOrBlank() && !next[MENGETAHUI_JABATAN].isNullOrBlank()) {
+            next[DANTAL_TRANSFER_JABATAN] = next[MENGETAHUI_JABATAN].orEmpty()
+        }
+        return next
+    }
+
     fun missingTakeOverFields(payload: Map<String, String>): List<String> {
         if (!isTakeOver(payload)) return emptyList()
         val missing = mutableListOf<String>()
@@ -532,6 +831,7 @@ object FormKeys {
             ALAMAT_SURAT to "Sesuai Kartu Identitas",
             JENIS_PENSIUN to "Sendiri",
             HUBUNGAN_PENERIMA to "Yang Bersangkutan",
+            HUBUNGAN_AHLI_WARIS to "ISTRI",
             JENIS_LAYANAN to "Pinjaman Pensiun",
             JENIS_PINJAMAN to JenisPinjaman.NEW.name,
             TUJUAN_PINJAMAN to "Konsumsi",

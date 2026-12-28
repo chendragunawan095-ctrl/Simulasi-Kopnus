@@ -227,7 +227,7 @@ fun SettingsScreen(
                 item {
                     SectionCard(
                         title = "1. AO (Account Officer)",
-                        subtitle = "Tercetak di: Pembukaan Rekening (Petugas kolom 1), Blokir Pencairan hal. 2, & TTU (Yang Menyerahkan).",
+                        subtitle = "Tercetak di: Pembukaan Rekening (Petugas kolom 1) & TTU (Yang Menyerahkan).",
                         icon = Icons.Rounded.Badge,
                         accentOrange = true
                     ) {

@@ -22,8 +22,8 @@ object FormDrawersExtra {
         val e = ExtraFormKeys
 
         // Header identity block
-        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.285f, 0.114f, sizePt = 8.4f, maxWidthN = 0.64f, bold = true)
-        ctx.drawText(ctx.get(k.NIK), 0.285f, 0.130f, sizePt = 8.2f, maxWidthN = 0.64f)
+        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.2850f, 0.1127f, sizePt = 8.4f, maxWidthN = 0.64f, bold = true)
+        ctx.drawText(ctx.get(k.NIK), 0.2850f, 0.1280f, sizePt = 8.2f, maxWidthN = 0.64f)
         ctx.drawText(ctx.ttlCombined(), 0.285f, 0.145f, sizePt = 8.2f, maxWidthN = 0.64f)
         val jkText = when (ctx.get(k.JENIS_KELAMIN).uppercase()) {
             "P" -> "Perempuan"
@@ -138,17 +138,17 @@ object FormDrawersExtra {
         }
 
         // "Yang benar" confirmation block
-        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.478f, 0.562f, sizePt = 8.0f, maxWidthN = 0.45f, bold = true)
-        ctx.drawText(ctx.ttlCombined(), 0.478f, 0.577f, sizePt = 8.0f, maxWidthN = 0.45f)
+        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.4780f, 0.5586f, sizePt = 8.0f, maxWidthN = 0.45f, bold = true)
+        ctx.drawText(ctx.ttlCombined(), 0.4780f, 0.5743f, sizePt = 8.0f, maxWidthN = 0.45f)
         ctx.drawText(
             ctx.get(e.BEDA_ID_BENAR_STATUS).ifBlank { ctx.get(k.STATUS_KAWIN) },
-            0.478f, 0.592f, sizePt = 8.0f, maxWidthN = 0.45f
+            0.4780f, 0.5893f, sizePt = 8.0f, maxWidthN = 0.45f
         )
         ctx.drawText(
             ctx.get(e.BEDA_ID_BENAR_PEKERJAAN).ifBlank { ctx.get(k.PEKERJAAN) },
-            0.478f, 0.608f, sizePt = 8.0f, maxWidthN = 0.45f
+            0.4780f, 0.6053f, sizePt = 8.0f, maxWidthN = 0.45f
         )
-        ctx.drawText(ctx.fullAlamatKtp(), 0.478f, 0.623f, sizePt = 7.4f, maxWidthN = 0.45f)
+        ctx.drawText(ctx.fullAlamatKtp(), 0.4780f, 0.6203f, sizePt = 7.4f, maxWidthN = 0.45f)
 
         // Point 6: Tanda Tangan di Pernyataan / Perjanjian Kredit
         val (_, bm, by) = IndoFormat.splitDate(ctx.get(k.TGL_SURAT))
@@ -269,10 +269,11 @@ object FormDrawersExtra {
 
         // 5. Status Pernikahan (Belum Menikah / Menikah / Janda / Duda / Cerai) — coret datar rapi di tengah huruf pilihan yang tidak dipilih
         val status = ctx.get(k.STATUS_KAWIN).trim().lowercase()
+        val jPens = ctx.get(k.JENIS_PENSIUN).trim().lowercase()
         val isBelum = status.contains("belum") || status.contains("lajang") || status.contains("single")
         val isMenikah = !isBelum && (status.contains("menikah") || status.contains("kawin"))
-        val isJanda = status.contains("janda") || (status.contains("cerai mati") && jk == "P")
-        val isDuda = status.contains("duda") || (status.contains("cerai mati") && jk == "L")
+        val isJanda = status.contains("janda") || (status.contains("cerai mati") && (jPens == "janda" || (jPens != "duda" && jk == "P")))
+        val isDuda = status.contains("duda") || (status.contains("cerai mati") && (jPens == "duda" || (jPens != "janda" && jk == "L")))
         val isCerai = !isJanda && !isDuda && status.contains("cerai")
         if (isBelum || isMenikah || isJanda || isDuda || isCerai) {
             val statusY = 0.2148f
@@ -435,11 +436,11 @@ object FormDrawersExtra {
         val k = FormKeys
         val e = ExtraFormKeys
 
-        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.248f, 0.165f, sizePt = 8.4f, maxWidthN = 0.52f, bold = true)
+        ctx.drawText(ctx.upper(k.NAMA_LENGKAP), 0.2480f, 0.1630f, sizePt = 8.4f, maxWidthN = 0.52f, bold = true)
         ctx.drawText(ctx.get(k.NIK), 0.248f, 0.194f, sizePt = 8.2f, maxWidthN = 0.52f)
         ctx.drawText(ctx.fullAlamatKtp(), 0.248f, 0.224f, sizePt = 7.8f, maxWidthN = 0.52f)
 
-        val rowYs = listOf(0.333f, 0.358f, 0.384f, 0.409f)
+        val rowYs = listOf(0.3310f, 0.358f, 0.384f, 0.409f)
         var drawnNo = 1
         rowYs.forEachIndexed { idx, ny ->
             val i = idx + 1

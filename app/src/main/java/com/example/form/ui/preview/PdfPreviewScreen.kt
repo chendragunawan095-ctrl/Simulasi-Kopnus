@@ -6,6 +6,7 @@ import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -61,6 +63,7 @@ import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -86,6 +89,7 @@ import com.example.form.ui.components.CompactPdfFontSelector
 import com.example.form.ui.theme.JetBrainsMono
 import com.example.form.ui.theme.KopnusNavy
 import com.example.form.ui.theme.PosOrange
+import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
@@ -106,6 +110,8 @@ fun PdfPreviewScreen(
     onNavigateBack: () -> Unit
 ) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
+    var isPreparingPrint by remember { mutableStateOf(false) }
 
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -176,7 +182,7 @@ fun PdfPreviewScreen(
         val file = bundle?.file ?: return@LaunchedEffect
         isRenderingPage = true
         scale = 1f; panX = 0f; panY = 0f
-        previewBitmap = KopnusPdfEngine.renderPreviewPage(file, safePageIdx, targetWidthPx = 1280)
+        previewBitmap = KopnusPdfEngine.renderPreviewPage(file, safePageIdx, targetWidthPx = 1680)
         isRenderingPage = false
     }
 
@@ -264,7 +270,10 @@ fun PdfPreviewScreen(
                         stepMm = editStepMm,
                         isZoomedEdit = isZoomedEdit,
                         hasUnsavedChanges = hasUnsavedAdjustments,
-                        onSelectElement = { key -> selectedElementKey = key },
+                        onSelectElement = { key ->
+                            selectedElementKey = key
+                            isZoomedEdit = true
+                        },
                         onToggleStepMm = { editStepMm = if (editStepMm <= 0.3f) 1.0f else 0.2f },
                         onToggleZoomEdit = { isZoomedEdit = !isZoomedEdit },
                         onUpdateAdjustment = { key, adj ->
@@ -392,14 +401,23 @@ fun PdfPreviewScreen(
 
                                 val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
                                 Button(
+                                    enabled = !isPreparingPrint,
                                     onClick = {
                                         onMarkPrinted()
-                                        PdfPrintHelper.printA4Pdf(
-                                            context,
-                                            bundle.file,
-                                            "KOPNUSPOS_${customerName.ifBlank { "NASABAH" }.uppercase()}",
-                                            forceLandscape = allLandscape
-                                        )
+                                        scope.launch {
+                                            isPreparingPrint = true
+                                            val printFile = try {
+                                                PdfPrintHelper.preparePrintPdf(context, bundle.file, allLandscape)
+                                            } finally {
+                                                isPreparingPrint = false
+                                            }
+                                            PdfPrintHelper.printA4Pdf(
+                                                context,
+                                                printFile,
+                                                "KOPNUSPOS_${customerName.ifBlank { "NASABAH" }.uppercase()}",
+                                                forceLandscape = allLandscape
+                                            )
+                                        }
                                     },
                                     colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
                                     shape = RoundedCornerShape(12.dp),
@@ -408,10 +426,19 @@ fun PdfPreviewScreen(
                                         .height(50.dp)
                                         .testTag("print_all_a4_button")
                                 ) {
-                                    Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    if (isPreparingPrint) {
+                                        CircularProgressIndicator(
+                                            color = Color.White,
+                                            strokeWidth = 2.dp,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                    } else {
+                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    }
                                     Spacer(Modifier.width(6.dp))
                                     Text(
-                                        if (allLandscape && totalPages == 1) "CETAK TTU LANDSCAPE"
+                                        if (isPreparingPrint) "MENYIAPKAN…"
+                                        else if (allLandscape && totalPages == 1) "CETAK TTU LANDSCAPE"
                                         else "CETAK SEMUA ($totalPages HAL)",
                                         maxLines = 1
                                     )
@@ -494,21 +521,40 @@ fun PdfPreviewScreen(
                         }
                     }
 
-                    // Pinch-to-zoom A4 Canvas (switches cleanly to drag-to-adjust in Edit Position Mode)
+                    // Pinch-to-zoom A4 Canvas (auto-zooms onto selected element in Edit Position Mode)
                     val selectedElForZoom = activeMeta?.elements?.firstOrNull { it.key == selectedElementKey }
-                    val targetEditScale = if (isEditPositionMode && isZoomedEdit && selectedElForZoom != null) 2.2f else 1f
-                    val targetEditPanX = if (isEditPositionMode && isZoomedEdit && selectedElForZoom != null) {
+                    val activeFocus = isEditPositionMode && isZoomedEdit && selectedElForZoom != null
+                    val targetEditScale = if (activeFocus && selectedElForZoom != null) {
+                        computeFocusZoom(selectedElForZoom)
+                    } else {
+                        1f
+                    }
+                    // Anchor camera to the printed element coordinates so nudges/drags visibly move the mark
+                    // across the steady PDF background lines in real time.
+                    val targetEditPanX = if (activeFocus && selectedElForZoom != null) {
                         val cxN = (selectedElForZoom.leftN + selectedElForZoom.rightN) / 2f
                         (0.5f - cxN) * surfaceSize.width * targetEditScale
                     } else 0f
-                    val targetEditPanY = if (isEditPositionMode && isZoomedEdit && selectedElForZoom != null) {
+                    val targetEditPanY = if (activeFocus && selectedElForZoom != null) {
                         val cyN = (selectedElForZoom.topN + selectedElForZoom.bottomN) / 2f
                         (0.5f - cyN) * surfaceSize.height * targetEditScale
                     } else 0f
 
-                    val animEditScale by animateFloatAsState(targetValue = targetEditScale, label = "editScale")
-                    val animEditPanX by animateFloatAsState(targetValue = targetEditPanX, label = "editPanX")
-                    val animEditPanY by animateFloatAsState(targetValue = targetEditPanY, label = "editPanY")
+                    val animEditScale by animateFloatAsState(
+                        targetValue = targetEditScale,
+                        animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
+                        label = "editScale"
+                    )
+                    val animEditPanX by animateFloatAsState(
+                        targetValue = targetEditPanX,
+                        animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
+                        label = "editPanX"
+                    )
+                    val animEditPanY by animateFloatAsState(
+                        targetValue = targetEditPanY,
+                        animationSpec = spring(stiffness = 380f, dampingRatio = 0.85f),
+                        label = "editPanY"
+                    )
 
                     val effectiveScale = if (isEditPositionMode) animEditScale else scale
                     val effectivePanX = if (isEditPositionMode) animEditPanX else panX
@@ -519,7 +565,7 @@ fun PdfPreviewScreen(
                             .weight(1f)
                             .fillMaxWidth()
                             .clipToBounds()
-                            .padding(12.dp)
+                            .padding(if (activeFocus) 2.dp else 10.dp)
                             .pointerInput(isEditPositionMode) {
                                 if (!isEditPositionMode) {
                                     detectTransformGestures { _, pan, zoom, _ ->
@@ -567,7 +613,10 @@ fun PdfPreviewScreen(
                                             selectedKey = selectedElementKey,
                                             initialAdjustments = initialAdjustments,
                                             pendingAdjustments = pendingAdjustments,
-                                            onSelectElement = { key -> selectedElementKey = key },
+                                            onSelectElement = { key ->
+                                                selectedElementKey = key
+                                                isZoomedEdit = true
+                                            },
                                             onUpdateAdjustment = { key, adj ->
                                                 pendingAdjustments = pendingAdjustments.toMutableMap().apply {
                                                     if (adj.isDefault()) remove(key) else put(key, adj)
@@ -578,70 +627,103 @@ fun PdfPreviewScreen(
                                 }
                             }
                         }
+
+                        // Compact floating pill while auto-zoomed so user can peek at the full page in 1 tap
+                        if (activeFocus) {
+                            val zoomLabel = ((targetEditScale * 10f).roundToInt() / 10f)
+                            Surface(
+                                onClick = { isZoomedEdit = false },
+                                color = KopnusNavy.copy(alpha = 0.88f),
+                                shape = RoundedCornerShape(999.dp),
+                                shadowElevation = 4.dp,
+                                modifier = Modifier
+                                    .align(Alignment.TopEnd)
+                                    .padding(8.dp)
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("floating_zoom_out_pill")
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.ZoomOut,
+                                        contentDescription = "Lihat halaman penuh",
+                                        tint = Color.White,
+                                        modifier = Modifier.size(15.dp)
+                                    )
+                                    Text(
+                                        text = "Zoom ${zoomLabel}× • Penuh",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = Color.White
+                                    )
+                                }
+                            }
+                        }
+
                         if (isRenderingPage) {
                             CircularProgressIndicator(color = PosOrange)
                         }
                     }
 
-                    // Prev/Next page bar + prominent per-field Atur Posisi pill
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF232B34))
-                    ) {
-                        Row(
+                    // Prev/Next page bar + prominent per-field Atur Posisi pill (hidden in edit mode to maximize zoom viewport)
+                    if (!isEditPositionMode) {
+                        Column(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 12.dp, vertical = 4.dp),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                                .background(Color(0xFF232B34))
                         ) {
-                            IconButton(
-                                onClick = { if (safePageIdx > 0) currentPageIdx = safePageIdx - 1 },
-                                enabled = safePageIdx > 0
-                            ) {
-                                Icon(Icons.Rounded.ChevronLeft, contentDescription = "Halaman sebelumnya", tint = Color.White)
-                            }
-                            Surface(
-                                onClick = {
-                                    isEditPositionMode = !isEditPositionMode
-                                    scale = 1f; panX = 0f; panY = 0f
-                                    if (!isEditPositionMode) isZoomedEdit = false
-                                },
-                                color = if (isEditPositionMode) PosOrange else Color(0xFF394656),
-                                shape = RoundedCornerShape(999.dp),
+                            Row(
                                 modifier = Modifier
-                                    .minimumInteractiveComponentSize()
-                                    .testTag("bar_toggle_position_edit_button")
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 4.dp),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Row(
-                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                IconButton(
+                                    onClick = { if (safePageIdx > 0) currentPageIdx = safePageIdx - 1 },
+                                    enabled = safePageIdx > 0
                                 ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.OpenWith,
-                                        contentDescription = null,
-                                        tint = Color.White,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                    Text(
-                                        text = if (isEditPositionMode) {
-                                            "Selesai Atur Posisi"
-                                        } else {
-                                            "Atur Posisi per Kolom (${safePageIdx + 1}/$totalPages)"
-                                        },
-                                        style = MaterialTheme.typography.labelMedium,
-                                        color = Color.White,
-                                        fontWeight = FontWeight.SemiBold
-                                    )
+                                    Icon(Icons.Rounded.ChevronLeft, contentDescription = "Halaman sebelumnya", tint = Color.White)
                                 }
-                            }
-                            IconButton(
-                                onClick = { if (safePageIdx < totalPages - 1) currentPageIdx = safePageIdx + 1 },
-                                enabled = safePageIdx < totalPages - 1
-                            ) {
-                                Icon(Icons.Rounded.ChevronRight, contentDescription = "Halaman berikutnya", tint = Color.White)
+                                Surface(
+                                    onClick = {
+                                        isEditPositionMode = true
+                                        scale = 1f; panX = 0f; panY = 0f
+                                    },
+                                    color = Color(0xFF394656),
+                                    shape = RoundedCornerShape(999.dp),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .testTag("bar_toggle_position_edit_button")
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.OpenWith,
+                                            contentDescription = null,
+                                            tint = Color.White,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                        Text(
+                                            text = "Atur Posisi per Kolom (${safePageIdx + 1}/$totalPages)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = Color.White,
+                                            fontWeight = FontWeight.SemiBold
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { if (safePageIdx < totalPages - 1) currentPageIdx = safePageIdx + 1 },
+                                    enabled = safePageIdx < totalPages - 1
+                                ) {
+                                    Icon(Icons.Rounded.ChevronRight, contentDescription = "Halaman berikutnya", tint = Color.White)
+                                }
                             }
                         }
                     }

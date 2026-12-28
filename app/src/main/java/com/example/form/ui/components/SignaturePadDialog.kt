@@ -102,7 +102,9 @@ fun SignatureSlotCard(
     encoded: String,
     onSave: (String) -> Unit,
     modifier: Modifier = Modifier,
-    testTagPrefix: String = "sig"
+    testTagPrefix: String = "sig",
+    enabled: Boolean = true,
+    disabledMessage: String? = null
 ) {
     var showPad by remember { mutableStateOf(false) }
     var pendingGalleryUri by remember { mutableStateOf<Uri?>(null) }
@@ -129,10 +131,14 @@ fun SignatureSlotCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
-            width = if (encoded.isNotBlank()) 1.5.dp else 1.dp,
-            color = if (encoded.isNotBlank()) KopnusNavy.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outline
+            width = if (enabled && encoded.isNotBlank()) 1.5.dp else 1.dp,
+            color = when {
+                !enabled -> MaterialTheme.colorScheme.outlineVariant
+                encoded.isNotBlank() -> KopnusNavy.copy(alpha = 0.45f)
+                else -> MaterialTheme.colorScheme.outline
+            }
         ),
-        color = MaterialTheme.colorScheme.surface
+        color = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -148,13 +154,14 @@ fun SignatureSlotCard(
                         text = label,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = MaterialTheme.colorScheme.onSurface,
+                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    if (!subtitle.isNullOrBlank()) {
+                    val infoText = if (!enabled && !disabledMessage.isNullOrBlank()) disabledMessage else subtitle
+                    if (!infoText.isNullOrBlank()) {
                         Text(
-                            text = subtitle,
+                            text = infoText,
                             style = MaterialTheme.typography.labelSmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
                             maxLines = 2,
@@ -162,7 +169,7 @@ fun SignatureSlotCard(
                         )
                     }
                 }
-                if (encoded.isNotBlank()) {
+                if (enabled && encoded.isNotBlank()) {
                     Surface(
                         color = if (isImage) EmeraldContainer else PosOrangeContainer,
                         shape = RoundedCornerShape(999.dp)
@@ -178,140 +185,142 @@ fun SignatureSlotCard(
                 }
             }
 
-            // Preview box (checkerboard when image is present so transparency is visible)
-            Surface(
-                onClick = { showPad = true },
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(86.dp)
-                    .testTag("${testTagPrefix}_preview"),
-                shape = RoundedCornerShape(12.dp),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                color = Color.White
-            ) {
-                Box(modifier = Modifier.fillMaxSize()) {
-                    if (encoded.isNotBlank()) {
-                        if (isImage && previewBmp != null) {
-                            CheckerboardBackground(
-                                modifier = Modifier.fillMaxSize(),
-                                cellDp = 8f,
-                                colorLight = Color.White,
-                                colorDark = Color(0xFFF1F5F9)
-                            )
-                            Image(
-                                bitmap = previewBmp.asImageBitmap(),
-                                contentDescription = "Pratinjau $label",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 12.dp, vertical = 6.dp)
-                            )
-                        } else {
-                            val strokes = remember(encoded) { SignatureCodec.decode(encoded) }
-                            Canvas(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .padding(horizontal = 14.dp, vertical = 8.dp)
-                            ) {
-                                val strokeStyle = Stroke(
-                                    width = 3.5f,
-                                    cap = StrokeCap.Round,
-                                    join = StrokeJoin.Round
+            if (enabled) {
+                // Preview box (checkerboard when image is present so transparency is visible)
+                Surface(
+                    onClick = { showPad = true },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(86.dp)
+                        .testTag("${testTagPrefix}_preview"),
+                    shape = RoundedCornerShape(12.dp),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                    color = Color.White
+                ) {
+                    Box(modifier = Modifier.fillMaxSize()) {
+                        if (encoded.isNotBlank()) {
+                            if (isImage && previewBmp != null) {
+                                CheckerboardBackground(
+                                    modifier = Modifier.fillMaxSize(),
+                                    cellDp = 8f,
+                                    colorLight = Color.White,
+                                    colorDark = Color(0xFFF1F5F9)
                                 )
-                                strokes.forEach { pts ->
-                                    if (pts.size >= 2) {
-                                        val p = Path().apply {
-                                            moveTo(pts.first().first * size.width, pts.first().second * size.height)
-                                            for (i in 1 until pts.size) {
-                                                lineTo(pts[i].first * size.width, pts[i].second * size.height)
+                                Image(
+                                    bitmap = previewBmp.asImageBitmap(),
+                                    contentDescription = "Pratinjau $label",
+                                    contentScale = ContentScale.Fit,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 12.dp, vertical = 6.dp)
+                                )
+                            } else {
+                                val strokes = remember(encoded) { SignatureCodec.decode(encoded) }
+                                Canvas(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    val strokeStyle = Stroke(
+                                        width = 3.5f,
+                                        cap = StrokeCap.Round,
+                                        join = StrokeJoin.Round
+                                    )
+                                    strokes.forEach { pts ->
+                                        if (pts.size >= 2) {
+                                            val p = Path().apply {
+                                                moveTo(pts.first().first * size.width, pts.first().second * size.height)
+                                                for (i in 1 until pts.size) {
+                                                    lineTo(pts[i].first * size.width, pts[i].second * size.height)
+                                                }
                                             }
+                                            drawPath(p, color = Color(0xFF0B2447), style = strokeStyle)
                                         }
-                                        drawPath(p, color = Color(0xFF0B2447), style = strokeStyle)
                                     }
                                 }
                             }
-                        }
-                    } else {
-                        Row(
-                            modifier = Modifier.align(Alignment.Center),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Draw,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Belum ada tanda tangan",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSurfaceVariant
-                            )
+                        } else {
+                            Row(
+                                modifier = Modifier.align(Alignment.Center),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Draw,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Belum ada tanda tangan",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
                     }
                 }
-            }
 
-            // Action row: Gallery (auto bg removal) + Draw + Clear
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp),
-                verticalAlignment = Alignment.CenterVertically
-            ) {
-                Button(
-                    onClick = {
-                        pickImageLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                        )
-                    },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = PosOrange,
-                        contentColor = Color.White
-                    ),
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(48.dp)
-                        .testTag("${testTagPrefix}_gallery_button")
+                // Action row: Gallery (auto bg removal) + Draw + Clear
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Icon(
-                        imageVector = Icons.Rounded.PhotoLibrary,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(6.dp))
-                    Text("Galeri (Auto Clean)", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                }
-
-                OutlinedButton(
-                    onClick = { showPad = true },
-                    shape = RoundedCornerShape(10.dp),
-                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
-                    modifier = Modifier
-                        .height(48.dp)
-                        .testTag("${testTagPrefix}_draw_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.Rounded.Draw,
-                        contentDescription = null,
-                        modifier = Modifier.size(18.dp)
-                    )
-                    Spacer(Modifier.width(5.dp))
-                    Text("Gambar")
-                }
-
-                if (encoded.isNotBlank()) {
-                    IconButton(
-                        onClick = { onSave("") },
-                        modifier = Modifier.testTag("${testTagPrefix}_clear_button")
+                    Button(
+                        onClick = {
+                            pickImageLauncher.launch(
+                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                            )
+                        },
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = PosOrange,
+                            contentColor = Color.White
+                        ),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("${testTagPrefix}_gallery_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.DeleteOutline,
-                            contentDescription = "Hapus $label",
-                            tint = MaterialTheme.colorScheme.error
+                            imageVector = Icons.Rounded.PhotoLibrary,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
                         )
+                        Spacer(Modifier.width(6.dp))
+                        Text("Galeri (Auto Clean)", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+
+                    OutlinedButton(
+                        onClick = { showPad = true },
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("${testTagPrefix}_draw_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Draw,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(5.dp))
+                        Text("Gambar")
+                    }
+
+                    if (encoded.isNotBlank()) {
+                        IconButton(
+                            onClick = { onSave("") },
+                            modifier = Modifier.testTag("${testTagPrefix}_clear_button")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.DeleteOutline,
+                                contentDescription = "Hapus $label",
+                                tint = MaterialTheme.colorScheme.error
+                            )
+                        }
                     }
                 }
             }

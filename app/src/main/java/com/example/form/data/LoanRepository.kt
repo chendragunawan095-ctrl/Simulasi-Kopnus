@@ -160,7 +160,7 @@ class LoanRepository(private val dao: LoanDao) {
         val root = JSONObject(rawJson)
         val format = root.optString("format", "")
         val objects: List<JSONObject> = when {
-            root.has("applications") && (format.isBlank() || format == APPS_BACKUP_FORMAT_ID) -> {
+            root.has("applications") && (format.isBlank() || format == APPS_BACKUP_FORMAT_ID || format == com.example.data.UnifiedBackupManager.FULL_BACKUP_FORMAT_ID) -> {
                 val arr = root.getJSONArray("applications")
                 if (arr.length() > MAX_IMPORT_APPLICATIONS) {
                     throw IllegalArgumentException("Maksimal $MAX_IMPORT_APPLICATIONS berkas per file import.")
@@ -169,6 +169,9 @@ class LoanRepository(private val dao: LoanDao) {
             }
             root.has("application") -> listOf(root.getJSONObject("application"))
             root.has("payload") -> listOf(root)
+            format == com.example.data.LoanRepository.SIMS_BACKUP_FORMAT_ID -> {
+                throw IllegalArgumentException("Ini file cadangan Simulasi. Silakan import lewat tab Riwayat atau Pengaturan.")
+            }
             format == PrinterCalibrationStore.BACKUP_FORMAT_ID -> {
                 throw IllegalArgumentException("Ini file cadangan posisi printer, bukan file laporan nasabah.")
             }

@@ -100,11 +100,13 @@ fun FormHostScreen(
         if (pendingDirectPrint && pdfState is PdfGenState.Ready) {
             pendingDirectPrint = false
             val bundle = (pdfState as PdfGenState.Ready).bundle
+            val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
+            val printFile = PdfPrintHelper.preparePrintPdf(context, bundle.file, allLandscape)
             PdfPrintHelper.printA4Pdf(
                 context = context,
-                pdfFile = bundle.file,
+                pdfFile = printFile,
                 jobName = "KOPNUS_${editor.payload[FormKeys.NAMA_LENGKAP].orEmpty().ifBlank { "PENGAJUAN" }.uppercase()}",
-                forceLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
+                forceLandscape = allLandscape
             )
             vm.markCurrentAsPrinted(editor.editingId)
         } else if (pendingDirectPrint && pdfState is PdfGenState.Error) {

@@ -76,6 +76,184 @@ class LoanRepository(
 
     suspend fun deleteSimulation(id: Long) = simulationDao.deleteById(id)
 
+    suspend fun getAllSimulationsOnce(): List<SavedSimulation> =
+        simulationDao.getAllOnce().map { it.toDomain() }
+
+    fun exportSimulationsJsonArray(items: List<SavedSimulation>): org.json.JSONArray {
+        val arr = org.json.JSONArray()
+        items.forEach { item ->
+            val f = item.form
+            val r = item.result
+            val obj = org.json.JSONObject().apply {
+                put("createdAt", item.createdAt)
+                put("officerName", r.officerName)
+                put("printDateIso", r.printDateIso)
+                put("pensionTypeKey", r.pensionType.key)
+                put("inputModeKey", r.inputMode.key)
+                put("blockModeKey", r.blockMode.key)
+                put("customerName", r.customerName)
+                put("nopen", r.nopen)
+                put("office", r.office)
+                put("phone", r.phone)
+                put("birthDateIso", r.birthDateIso)
+                put("ageText", r.ageText)
+                put("ageYears", r.ageYears)
+                put("isPlatinumPlus", r.isPlatinumPlus)
+                put("targetAge", r.targetAge)
+                put("insuranceAgeGroup", r.insuranceAgeGroup)
+                put("insuranceReferenceTenor", r.insuranceReferenceTenor)
+                put("maxTenorAllowed", r.maxTenorAllowed)
+                put("salaryDigits", f.salaryDigits)
+                put("plafondDigits", f.plafondDigits)
+                put("manualTenorText", f.manualTenorText)
+                put("ratePercentText", f.ratePercentText)
+                put("manualInsuranceRateText", f.manualInsuranceRateText)
+                put("takeoverDigits", f.takeoverDigits)
+                put("manualBlockDigits", f.manualBlockDigits)
+                put("stampDigits", f.stampDigits)
+                put("salary", r.salary)
+                put("plafond", r.plafond)
+                put("tenorMonths", r.tenorMonths)
+                put("interestRatePercent", r.interestRatePercent)
+                put("insuranceRatePercent", r.insuranceRatePercent)
+                put("takeover", r.takeover)
+                if (r.blockAmount != null) put("blockAmount", r.blockAmount)
+                put("insuranceAmount", r.insuranceAmount)
+                put("adminRatePercent", r.adminRatePercent)
+                put("adminAmount", r.adminAmount)
+                put("stampAmount", r.stampAmount)
+                put("totalDeductions", r.totalDeductions)
+                put("netDisbursement", r.netDisbursement)
+                put("installment", r.installment)
+                put("remainingSalary", r.remainingSalary)
+                put("maxInstallment", r.maxInstallment)
+            }
+            arr.put(obj)
+        }
+        return arr
+    }
+
+    fun exportSimulationsToJson(items: List<SavedSimulation>): String {
+        val root = org.json.JSONObject()
+        root.put("format", SIMS_BACKUP_FORMAT_ID)
+        root.put("version", SIMS_BACKUP_VERSION)
+        root.put("exportedAt", System.currentTimeMillis())
+        root.put("count", items.size)
+        root.put("simulations", exportSimulationsJsonArray(items))
+        return root.toString(2)
+    }
+
+    suspend fun importSimulationsFromJson(rawJson: String): Result<Int> = try {
+        val root = org.json.JSONObject(rawJson.trim())
+        val format = root.optString("format", "")
+        when {
+            root.has("simulations") && (format.isBlank() || format == SIMS_BACKUP_FORMAT_ID || format == UnifiedBackupManager.FULL_BACKUP_FORMAT_ID) -> {
+                val arr = root.getJSONArray("simulations")
+                Result.success(importSimulationsFromArray(arr))
+            }
+            format == com.example.form.data.LoanRepository.APPS_BACKUP_FORMAT_ID -> {
+                Result.failure(IllegalArgumentException("Ini file cadangan Formulir Nasabah, bukan Simulasi."))
+            }
+            format == com.example.form.data.PrinterCalibrationStore.BACKUP_FORMAT_ID -> {
+                Result.failure(IllegalArgumentException("Ini file cadangan posisi printer, bukan file Simulasi."))
+            }
+            else -> {
+                Result.failure(IllegalArgumentException("Format file tidak dikenali. Pilih file .json hasil Export Simulasi atau Cadangan Semua."))
+            }
+        }
+    } catch (e: kotlinx.coroutines.CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    suspend fun importSimulationsFromArray(arr: org.json.JSONArray): Int {
+        if (arr.length() > MAX_IMPORT_SIMULATIONS) {
+            throw IllegalArgumentException("Maksimal $MAX_IMPORT_SIMULATIONS simulasi per file import.")
+        }
+        val existingKeys = simulationDao.getAllOnce().map {
+            simulationSignature(it.createdAt, it.customerName, it.nopen, it.plafond, it.tenorMonths)
+        }.toMutableSet()
+
+        val toInsert = mutableListOf<SimulationEntity>()
+        val now = System.currentTimeMillis()
+        for (i in 0 until arr.length()) {
+            val o = arr.optJSONObject(i) ?: continue
+            val createdAt = o.optLong("createdAt", now).takeIf { it > 0L } ?: now
+            val customerName = o.optString("customerName", "").take(120)
+            val nopen = o.optString("nopen", "").take(60)
+            val plafond = o.optDouble("plafond", 0.0).takeIf { it.isFinite() } ?: 0.0
+            val tenorMonths = o.optInt("tenorMonths", 0)
+
+            val sig = simulationSignature(createdAt, customerName, nopen, plafond, tenorMonths)
+            if (!existingKeys.add(sig)) continue
+
+            val blockAmt = if (o.has("blockAmount") && !o.isNull("blockAmount")) {
+                o.optDouble("blockAmount", 0.0).takeIf { it.isFinite() }
+            } else null
+
+            toInsert.add(
+                SimulationEntity(
+                    id = 0,
+                    createdAt = createdAt,
+                    officerName = o.optString("officerName", "").take(120),
+                    printDateIso = o.optString("printDateIso", ""),
+                    pensionTypeKey = o.optString("pensionTypeKey", PensionType.SENDIRI.key),
+                    inputModeKey = o.optString("inputModeKey", InputMode.AUTO.key),
+                    blockModeKey = o.optString("blockModeKey", BlockMode.AUTO.key),
+                    customerName = customerName,
+                    nopen = nopen,
+                    office = o.optString("office", ""),
+                    phone = o.optString("phone", ""),
+                    birthDateIso = o.optString("birthDateIso", ""),
+                    ageText = o.optString("ageText", ""),
+                    ageYears = o.optInt("ageYears", 0),
+                    isPlatinumPlus = o.optBoolean("isPlatinumPlus", false),
+                    targetAge = o.optInt("targetAge", 0),
+                    insuranceAgeGroup = o.optString("insuranceAgeGroup", ""),
+                    insuranceReferenceTenor = o.optInt("insuranceReferenceTenor", 0),
+                    maxTenorAllowed = o.optInt("maxTenorAllowed", 0),
+                    salaryDigits = o.optString("salaryDigits", ""),
+                    plafondDigits = o.optString("plafondDigits", ""),
+                    manualTenorText = o.optString("manualTenorText", ""),
+                    ratePercentText = o.optString("ratePercentText", ""),
+                    manualInsuranceRateText = o.optString("manualInsuranceRateText", ""),
+                    takeoverDigits = o.optString("takeoverDigits", ""),
+                    manualBlockDigits = o.optString("manualBlockDigits", ""),
+                    stampDigits = o.optString("stampDigits", ""),
+                    salary = o.optDouble("salary", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    plafond = plafond,
+                    tenorMonths = tenorMonths,
+                    interestRatePercent = o.optDouble("interestRatePercent", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    insuranceRatePercent = o.optDouble("insuranceRatePercent", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    takeover = o.optDouble("takeover", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    blockAmount = blockAmt,
+                    insuranceAmount = o.optDouble("insuranceAmount", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    adminRatePercent = o.optDouble("adminRatePercent", 4.0).takeIf { it.isFinite() } ?: 4.0,
+                    adminAmount = o.optDouble("adminAmount", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    stampAmount = o.optDouble("stampAmount", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    totalDeductions = o.optDouble("totalDeductions", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    netDisbursement = o.optDouble("netDisbursement", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    installment = o.optDouble("installment", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    remainingSalary = o.optDouble("remainingSalary", 0.0).takeIf { it.isFinite() } ?: 0.0,
+                    maxInstallment = o.optDouble("maxInstallment", 0.0).takeIf { it.isFinite() } ?: 0.0
+                )
+            )
+        }
+        if (toInsert.isNotEmpty()) {
+            simulationDao.insertAll(toInsert)
+        }
+        return toInsert.size
+    }
+
+    private fun simulationSignature(
+        createdAt: Long,
+        customerName: String,
+        nopen: String,
+        plafond: Double,
+        tenorMonths: Int
+    ): String = "$createdAt|${customerName.trim().uppercase()}|${nopen.trim().uppercase()}|${plafond.toLong()}|$tenorMonths"
+
     suspend fun saveInsuranceTables(tables: InsuranceTableMap) {
         val entities = buildList {
             tables.forEach { (type, groups) ->
@@ -183,5 +361,11 @@ class LoanRepository(
                 maxInstallment = maxInstallment
             )
         )
+    }
+
+    companion object {
+        const val SIMS_BACKUP_FORMAT_ID = "kopnus_simulations_backup"
+        const val SIMS_BACKUP_VERSION = 1
+        private const val MAX_IMPORT_SIMULATIONS = 1000
     }
 }

@@ -131,6 +131,7 @@ fun FormTextField(
     prefix: String? = null,
     suffix: String? = null,
     maxLength: Int = 200,
+    enabled: Boolean = true,
     visualTransformation: VisualTransformation = VisualTransformation.None
 ) {
     val isPassword = keyboardType == KeyboardType.Password || keyboardType == KeyboardType.NumberPassword
@@ -142,6 +143,7 @@ fun FormTextField(
                     onValueChange(if (isPassword) raw else raw.uppercase(FORM_UPPER_LOCALE))
                 }
             },
+            enabled = enabled,
             label = { Text(label.uppercase(FORM_UPPER_LOCALE)) },
             placeholder = if (placeholder.isNotBlank()) ({ Text(placeholder) }) else null,
             prefix = if (prefix != null) ({ Text(prefix, fontFamily = JetBrainsMono) }) else null,
@@ -162,10 +164,14 @@ fun FormTextField(
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = KopnusNavy,
                 unfocusedBorderColor = MaterialTheme.colorScheme.outline,
+                disabledBorderColor = MaterialTheme.colorScheme.outlineVariant,
                 focusedLabelColor = PosOrangeDark,
+                disabledLabelColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.65f),
+                disabledTextColor = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.6f),
                 cursorColor = PosOrange,
                 focusedContainerColor = Color.Transparent,
-                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f)
+                unfocusedContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.25f),
+                disabledContainerColor = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
             ),
             modifier = Modifier.fillMaxWidth()
         )
@@ -230,13 +236,18 @@ fun FormRupiahField(
     rawDigits: String,
     onDigitsChange: (String) -> Unit,
     modifier: Modifier = Modifier,
-    showTerbilang: Boolean = false
+    showTerbilang: Boolean = false,
+    helperText: String? = null,
+    enabled: Boolean = true
 ) {
     val cleanDigits = rawDigits.filter { it.isDigit() }.take(15).let {
         if (it.length > 1) it.trimStart('0').ifEmpty { "0" } else it
     }
     val parsed = IndoFormat.parseLongSafe(cleanDigits)
-    val terbilangText = if (showTerbilang && parsed > 0L) IndoFormat.terbilangRupiah(parsed) else null
+    val resolvedHelper = when {
+        showTerbilang && parsed > 0L -> IndoFormat.terbilangRupiah(parsed)
+        else -> helperText
+    }
     FormTextField(
         label = label,
         value = cleanDigits,
@@ -247,10 +258,11 @@ fun FormRupiahField(
         },
         prefix = "Rp ",
         placeholder = "0",
-        helperText = terbilangText,
+        helperText = resolvedHelper,
         keyboardType = KeyboardType.Number,
         mono = true,
         maxLength = 20,
+        enabled = enabled,
         visualTransformation = RupiahVisualTransformation,
         modifier = modifier
     )

@@ -91,12 +91,15 @@ jobs:
 
       - name: Generate version metadata for in-app update checker
         run: |
+          SHA256="$(keytool -printcert -jarfile Kopnus-Credit-Assistant.apk 2>/dev/null | awk -F'SHA256: ' '/SHA256:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' || true)"
+          echo "APK SHA-256: ${SHA256:-unavailable}"
           cat <<EOF > version.json
           {
             "versionCode": ${{ steps.ver.outputs.code }},
             "versionName": "${{ steps.ver.outputs.name }}",
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Kopnus-Credit-Assistant.apk",
             "releasePageUrl": "https://github.com/${{ github.repository }}/releases/latest",
+            "signingSha256": "${SHA256}",
             "notes": "Update langsung menimpa versi lama tanpa menghapus aplikasi sehingga seluruh data nasabah, simulasi, dan tanda tangan tetap aman."
           }
           EOF

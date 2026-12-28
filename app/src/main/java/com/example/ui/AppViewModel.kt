@@ -712,6 +712,131 @@ class AppViewModel(
         _uiState.update { it.copy(showExitConfirm = visible) }
     }
 
+    fun exportSimulationsToUri(context: Context, uri: android.net.Uri) {
+        viewModelScope.launch {
+            val sims = withContext(Dispatchers.IO) { loanRepo.getAllSimulationsOnce() }
+            if (sims.isEmpty()) {
+                emitMessage("Belum ada laporan simulasi untuk diekspor.")
+                return@launch
+            }
+            val json = loanRepo.exportSimulationsToJson(sims)
+            com.example.data.UnifiedBackupManager.writeJsonToUri(context, uri, json)
+                .onSuccess {
+                    emitMessage("${sims.size} laporan simulasi berhasil diekspor.")
+                }
+                .onFailure { err ->
+                    emitMessage("Gagal mengekspor simulasi: ${err.localizedMessage ?: "Coba lokasi lain."}")
+                }
+        }
+    }
+
+    fun shareSimulationsBackup(context: Context, fileName: String) {
+        viewModelScope.launch {
+            val sims = withContext(Dispatchers.IO) { loanRepo.getAllSimulationsOnce() }
+            if (sims.isEmpty()) {
+                emitMessage("Belum ada laporan simulasi untuk dibagikan.")
+                return@launch
+            }
+            val json = loanRepo.exportSimulationsToJson(sims)
+            com.example.data.UnifiedBackupManager.shareBackupJson(context, json, fileName)
+        }
+    }
+
+    fun exportFullBackupToUri(
+        context: Context,
+        uri: android.net.Uri,
+        formDocs: List<com.example.form.model.LoanApplicationDoc>
+    ) {
+        viewModelScope.launch {
+            val sims = withContext(Dispatchers.IO) { loanRepo.getAllSimulationsOnce() }
+            if (sims.isEmpty() && formDocs.isEmpty()) {
+                emitMessage("Belum ada data simulasi maupun formulir untuk dicadangkan.")
+                return@launch
+            }
+            val json = com.example.data.UnifiedBackupManager.buildCombinedBackupJson(loanRepo, sims, formDocs)
+            com.example.data.UnifiedBackupManager.writeJsonToUri(context, uri, json)
+                .onSuccess {
+                    emitMessage("Cadangan berhasil disimpan (${sims.size} simulasi, ${formDocs.size} formulir).")
+                }
+                .onFailure { err ->
+                    emitMessage("Gagal menyimpan cadangan: ${err.localizedMessage ?: "Coba lokasi lain."}")
+                }
+        }
+    }
+
+    fun shareFullBackup(
+        context: Context,
+        formDocs: List<com.example.form.model.LoanApplicationDoc>,
+        fileName: String
+    ) {
+        viewModelScope.launch {
+            val sims = withContext(Dispatchers.IO) { loanRepo.getAllSimulationsOnce() }
+            if (sims.isEmpty() && formDocs.isEmpty()) {
+                emitMessage("Belum ada data simulasi maupun formulir untuk dibagikan.")
+                return@launch
+            }
+            val json = com.example.data.UnifiedBackupManager.buildCombinedBackupJson(loanRepo, sims, formDocs)
+            com.example.data.UnifiedBackupManager.shareBackupJson(context, json, fileName)
+        }
+    }
+
+    fun importBackupFromUri(
+        context: Context,
+        uri: android.net.Uri,
+        importFormDocs: suspend (String) -> Result<Int>
+    ) {
+        viewModelScope.launch {
+            val readResult = com.example.data.UnifiedBackupManager.readJsonFromUri(context, uri)
+            val rawJson = readResult.getOrElse { err ->
+                emitMessage(err.localizedMessage ?: "Gagal membaca file cadangan.")
+                return@launch
+            }
+            when (com.example.data.UnifiedBackupManager.detectFormat(rawJson)) {
+                com.example.data.BackupFileType.FULL -> {
+                    val simRes = loanRepo.importSimulationsFromJson(rawJson)
+                    val formRes = importFormDocs(rawJson)
+                    val simCount = simRes.getOrElse { err ->
+                        emitMessage("Gagal import simulasi: ${err.localizedMessage ?: "Format tidak valid."}")
+                        return@launch
+                    }
+                    val formCount = formRes.getOrElse { err ->
+                        emitMessage("Gagal import formulir: ${err.localizedMessage ?: "Format tidak valid."}")
+                        return@launch
+                    }
+                    emitMessage("Berhasil pulihkan $simCount simulasi baru & $formCount berkas formulir.")
+                }
+                com.example.data.BackupFileType.SIMULATIONS -> {
+                    loanRepo.importSimulationsFromJson(rawJson)
+                        .onSuccess { count ->
+                            if (count > 0) {
+                                emitMessage("Berhasil import $count laporan simulasi.")
+                            } else {
+                                emitMessage("Semua simulasi dalam file ini sudah ada di perangkat.")
+                            }
+                        }
+                        .onFailure { err ->
+                            emitMessage(err.localizedMessage ?: "File cadangan simulasi tidak valid.")
+                        }
+                }
+                com.example.data.BackupFileType.APPLICATIONS -> {
+                    importFormDocs(rawJson)
+                        .onSuccess { count ->
+                            emitMessage("Berhasil import $count berkas formulir nasabah.")
+                        }
+                        .onFailure { err ->
+                            emitMessage(err.localizedMessage ?: "File cadangan formulir tidak valid.")
+                        }
+                }
+                com.example.data.BackupFileType.LAYOUT -> {
+                    emitMessage("Ini file cadangan posisi printer. Import melalui menu Formulir → Pengaturan.")
+                }
+                com.example.data.BackupFileType.UNKNOWN -> {
+                    emitMessage("Format file tidak dikenali. Pilih file .json hasil Export dari aplikasi ini.")
+                }
+            }
+        }
+    }
+
     private fun emitMessage(message: String) {
         _snackbar.tryEmit(message)
     }

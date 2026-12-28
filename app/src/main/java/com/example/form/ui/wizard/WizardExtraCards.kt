@@ -314,6 +314,7 @@ private fun SkgGajiCard(
                     value = v(e.SKG_KANTOR_POS),
                     onValueChange = { onUpdate(e.SKG_KANTOR_POS, it) },
                     placeholder = v(FormKeys.KOTA_SURAT).ifBlank { "Otomatis kota" },
+                    helperText = "Sinkron dgn Kota Surat",
                     capitalization = KeyboardCapitalization.Words,
                     modifier = Modifier.weight(1f)
                 )
@@ -322,6 +323,7 @@ private fun SkgGajiCard(
                     value = v(e.SKG_JURU_BAYAR),
                     onValueChange = { onUpdate(e.SKG_JURU_BAYAR, it) },
                     placeholder = v(FormKeys.KOTA_SURAT).ifBlank { "Otomatis kota" },
+                    helperText = "Sinkron dgn Kota Surat",
                     capitalization = KeyboardCapitalization.Words,
                     modifier = Modifier.weight(1f)
                 )

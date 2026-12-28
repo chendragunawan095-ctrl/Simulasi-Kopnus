@@ -46,14 +46,14 @@ class PrinterCalibrationStore(context: Context) {
     }
 
     fun getSelectedFont(): PdfFontOption =
-        PdfFontOption.fromId(prefs.getString(KEY_PDF_FONT, PdfFontOption.ARIMO.id))
+        PdfFontOption.fromId(prefs.getString(KEY_PDF_FONT, PdfFontOption.KALAM.id))
 
     fun setSelectedFont(option: PdfFontOption) {
         prefs.edit().putString(KEY_PDF_FONT, option.id).apply()
     }
 
     fun getSelectedInk(): PdfInkColor =
-        PdfInkColor.fromId(prefs.getString(KEY_PDF_INK, PdfInkColor.NAVY.id))
+        PdfInkColor.fromId(prefs.getString(KEY_PDF_INK, PdfInkColor.BLACK.id))
 
     fun setSelectedInk(ink: PdfInkColor) {
         prefs.edit().putString(KEY_PDF_INK, ink.id).apply()
@@ -327,15 +327,15 @@ class PrinterCalibrationStore(context: Context) {
         return value.toFloat().coerceIn(min, max)
     }
 
-    private companion object {
-        const val KEY_PDF_FONT = "pdf_font_id"
-        const val KEY_PDF_INK = "pdf_ink_id"
-        const val KEY_STAMP_AO = "stamp_sig_ao"
-        const val KEY_STAMP_ADMIN = "stamp_sig_admin"
-        const val KEY_STAMP_KACAB = "stamp_sig_kacab"
-        const val KEY_FIELDS_PREFIX = "field_adj_"
+    companion object {
+        private const val KEY_PDF_FONT = "pdf_font_id"
+        private const val KEY_PDF_INK = "pdf_ink_id"
+        private const val KEY_STAMP_AO = "stamp_sig_ao"
+        private const val KEY_STAMP_ADMIN = "stamp_sig_admin"
+        private const val KEY_STAMP_KACAB = "stamp_sig_kacab"
+        private const val KEY_FIELDS_PREFIX = "field_adj_"
         const val BACKUP_FORMAT_ID = "kopnusform_layout_backup"
-        const val BACKUP_VERSION = 1
+        private const val BACKUP_VERSION = 1
     }
 }
 

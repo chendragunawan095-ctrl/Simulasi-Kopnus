@@ -147,7 +147,13 @@ fun StepKondisiKhusus(payload: Map<String, String>, onUpdate: (String, String) -
                     FormTextField("Sisa Tenor", v(FormKeys.SISA_TENOR_ASAL), { onUpdate(FormKeys.SISA_TENOR_ASAL, it) }, suffix = "bln", keyboardType = KeyboardType.Number, modifier = Modifier.weight(0.8f))
                 }
                 FormRupiahField("Sisa Angsuran Asal", v(FormKeys.SISA_ANGSURAN_ASAL), { onUpdate(FormKeys.SISA_ANGSURAN_ASAL, it) })
-                FormRupiahField("Nominal Dana Talangan (Pelunasan) *", v(FormKeys.DANTAL_NOMINAL), { onUpdate(FormKeys.DANTAL_NOMINAL, it) }, showTerbilang = true)
+                FormRupiahField(
+                    label = "Nominal Dana Talangan (Pelunasan) *",
+                    rawDigits = v(FormKeys.DANTAL_NOMINAL),
+                    onDigitsChange = { onUpdate(FormKeys.DANTAL_NOMINAL, it) },
+                    showTerbilang = true,
+                    helperText = "Terhubung otomatis dgn Pelunasan Bank Lain (TTU)"
+                )
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     FormTextField("Tgl Rencana Pelunasan *", v(FormKeys.DANTAL_TGL_PELUNASAN), { onUpdate(FormKeys.DANTAL_TGL_PELUNASAN, it) }, placeholder = "dd-mm-yyyy", mono = true, modifier = Modifier.weight(1.2f))
                     FormTextField("Batas SK Asli", v(FormKeys.DANTAL_BATAS_HARI_SK), { onUpdate(FormKeys.DANTAL_BATAS_HARI_SK, it.filter { c -> c.isDigit() }) }, suffix = "hari", keyboardType = KeyboardType.Number, modifier = Modifier.weight(0.8f))
@@ -282,12 +288,12 @@ fun StepKondisiKhusus(payload: Map<String, String>, onUpdate: (String, String) -
                     }
                 }
                 FormTextField("Kantor Cabang Lama", v(FormKeys.MUTASI_CABANG_LAMA), { onUpdate(FormKeys.MUTASI_CABANG_LAMA, it) })
-                FormTextField("Kantor Bayar Lama", v(FormKeys.MUTASI_BAYAR_LAMA), { onUpdate(FormKeys.MUTASI_BAYAR_LAMA, it) })
+                FormTextField("Kantor Bayar Lama", v(FormKeys.MUTASI_BAYAR_LAMA), { onUpdate(FormKeys.MUTASI_BAYAR_LAMA, it) }, helperText = "Terhubung otomatis dgn Kantor Bayar Manfaat")
                 FormTextField("Alamat Lama (opsional)", v(FormKeys.MUTASI_ALAMAT_LAMA), { onUpdate(FormKeys.MUTASI_ALAMAT_LAMA, it) }, singleLine = false)
                 FormTextField("No. Rekening Lama", v(FormKeys.MUTASI_NOREK_LAMA), { onUpdate(FormKeys.MUTASI_NOREK_LAMA, it) }, mono = true)
                 FormTextField("Kantor Cabang Baru", v(FormKeys.MUTASI_CABANG_BARU), { onUpdate(FormKeys.MUTASI_CABANG_BARU, it) })
                 FormTextField("Kantor Bayar Baru", v(FormKeys.MUTASI_BAYAR_BARU), { onUpdate(FormKeys.MUTASI_BAYAR_BARU, it) })
-                FormTextField("No. Rekening Baru (kosongkan = Rek. Oren)", v(FormKeys.MUTASI_NOREK_BARU), { onUpdate(FormKeys.MUTASI_NOREK_BARU, it) }, mono = true)
+                FormTextField("No. Rekening Baru (Oren)", v(FormKeys.MUTASI_NOREK_BARU), { onUpdate(FormKeys.MUTASI_NOREK_BARU, it) }, helperText = "Terhubung otomatis dgn No. Rek Simpanan Harian Oren", mono = true)
                 if (selectedSet.contains("TUNJ_KEL")) {
                     FormTextField("Nama Anak (>21th masih sekolah/kuliah)", v(FormKeys.MUTASI_ANAK_NAMA), { onUpdate(FormKeys.MUTASI_ANAK_NAMA, it) })
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -323,7 +329,14 @@ fun StepKondisiKhusus(payload: Map<String, String>, onUpdate: (String, String) -
                 )
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FormTextField("Jaminan 1", v(FormKeys.TTPJ_ITEM_1_JENIS), { onUpdate(FormKeys.TTPJ_ITEM_1_JENIS, it) }, placeholder = "SK Pensiun", modifier = Modifier.weight(1f))
-                    FormTextField("Nomor", v(FormKeys.TTPJ_ITEM_1_NOMOR), { onUpdate(FormKeys.TTPJ_ITEM_1_NOMOR, it) }, placeholder = v(FormKeys.NO_SK_PENSIUN).ifBlank { "Otomatis" }, modifier = Modifier.weight(1f))
+                    FormTextField(
+                        label = "Nomor SK",
+                        value = v(FormKeys.TTPJ_ITEM_1_NOMOR),
+                        onValueChange = { onUpdate(FormKeys.TTPJ_ITEM_1_NOMOR, it) },
+                        placeholder = v(FormKeys.NO_SK_PENSIUN).ifBlank { "Otomatis" },
+                        helperText = "Sinkron dgn Nomor SK Pensiun",
+                        modifier = Modifier.weight(1f)
+                    )
                 }
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     FormTextField("Jaminan 2", v(FormKeys.TTPJ_ITEM_2_JENIS), { onUpdate(FormKeys.TTPJ_ITEM_2_JENIS, it) }, placeholder = "Karip / KTPA", modifier = Modifier.weight(1f))
@@ -394,10 +407,7 @@ fun StepTandaTangan(
             FormTextField(
                 label = "4. Kepala Cabang (Mengetahui / Kacab)",
                 value = v(FormKeys.MENGETAHUI_NAMA),
-                onValueChange = {
-                    onUpdate(FormKeys.MENGETAHUI_NAMA, it)
-                    onUpdate(FormKeys.DANTAL_TRANSFER_NAMA, it)
-                },
+                onValueChange = { onUpdate(FormKeys.MENGETAHUI_NAMA, it) },
                 helperText = "Aplikasi hal. 2, Pembukaan Rek, TTU, SPM Dantal, Beda Identitas, TTPJ, & SPK hal. 3",
                 capitalization = KeyboardCapitalization.Characters
             )
@@ -411,10 +421,7 @@ fun StepTandaTangan(
             FormTextField(
                 label = "Jabatan Kepala Cabang",
                 value = v(FormKeys.MENGETAHUI_JABATAN),
-                onValueChange = {
-                    onUpdate(FormKeys.MENGETAHUI_JABATAN, it)
-                    onUpdate(FormKeys.DANTAL_TRANSFER_JABATAN, it)
-                },
+                onValueChange = { onUpdate(FormKeys.MENGETAHUI_JABATAN, it) },
                 placeholder = "Kepala Kantor Cabang",
                 capitalization = KeyboardCapitalization.Words
             )
@@ -434,16 +441,19 @@ fun StepTandaTangan(
                 testTagPrefix = "wizard_nasabah_sig"
             )
             val isTakeOverSig = FormKeys.isTakeOver(payload)
+            val spouseDisabled = FormKeys.isSpouseDisabled(payload)
             SignatureSlotCard(
                 label = if (isTakeOverSig) "2. Suami / Istri (Dantal Take Over)" else "2. Suami / Istri (Khusus Take Over)",
                 subtitle = "Dicetak pada Dantal Anggota (bila peminjam bukan Janda/Duda).",
                 encoded = v(FormKeys.SIG_PASANGAN),
                 onSave = { onUpdate(FormKeys.SIG_PASANGAN, it) },
-                testTagPrefix = "wizard_pasangan_sig"
+                testTagPrefix = "wizard_pasangan_sig",
+                enabled = !spouseDisabled,
+                disabledMessage = "Dinonaktifkan otomatis untuk status Janda / Duda / tidak menikah."
             )
             SignatureSlotCard(
                 label = "3. AO (Account Officer)",
-                subtitle = "Pembukaan Rekening (Petugas), Blokir Pencairan hal. 2, & TTU.",
+                subtitle = "Pembukaan Rekening (Petugas) & TTU.",
                 encoded = v(FormKeys.SIG_AO),
                 onSave = { onUpdate(FormKeys.SIG_AO, it) },
                 testTagPrefix = "wizard_ao_sig"

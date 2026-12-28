@@ -1,5 +1,7 @@
 package com.example.form.ui.preview
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
@@ -50,15 +52,21 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.PathEffect
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
@@ -78,10 +86,47 @@ import kotlin.math.max
 import kotlin.math.roundToInt
 
 /**
+ * Computes a clean, element-aware focus zoom level so small checkmarks/strikethroughs zoom in
+ * tightly while wider lines/signatures keep surrounding form context clearly visible.
+ */
+fun computeFocusZoom(el: DrawnElementMeta): Float {
+    val wN = (el.rightN - el.leftN).coerceAtLeast(0.01f)
+    return when {
+        el.kind == DrawnElementKind.CHECK -> 3.6f
+        el.isBoxedDigits -> (0.58f / wN).coerceIn(2.2f, 3.6f)
+        el.kind == DrawnElementKind.SIGNATURE -> (0.68f / wN).coerceIn(1.9f, 3.0f)
+        else -> (0.54f / wN).coerceIn(2.3f, 3.6f)
+    }
+}
+
+/**
+ * Produces human-friendly unique chip labels (e.g. "Centang #1", "Centang #2") when multiple
+ * identical marks exist on the same page.
+ */
+private fun buildDisplayLabels(elements: List<DrawnElementMeta>): Map<String, String> {
+    val totals = mutableMapOf<String, Int>()
+    elements.forEach { el ->
+        val base = el.label.trim()
+        totals[base] = (totals[base] ?: 0) + 1
+    }
+    val seen = mutableMapOf<String, Int>()
+    return elements.associate { el ->
+        val base = el.label.trim()
+        if ((totals[base] ?: 0) > 1) {
+            val idx = (seen[base] ?: 0) + 1
+            seen[base] = idx
+            el.key to "$base #$idx"
+        } else {
+            el.key to base
+        }
+    }
+}
+
+/**
  * Interactive overlay placed directly on top of the A4 preview page.
- * Shows bounding boxes for every drawn element (text, checkmarks, boxed digits, signatures),
- * allows tap-to-select and finger drag-to-move, and renders a live preview outline
- * showing where the element will land relative to the currently rendered PDF bitmap.
+ * Shows bounding boxes for every drawn element, allows tap-to-select and finger drag-to-move,
+ * and renders a real-time live preview glyph (strikethrough, checkmark, text, or boxed digits)
+ * moving immediately across the static PDF background before saving.
  */
 @Composable
 fun PdfElementsOverlay(
@@ -99,6 +144,21 @@ fun PdfElementsOverlay(
     val currentPending by rememberUpdatedState(pendingAdjustments)
     val currentOnSelect by rememberUpdatedState(onSelectElement)
     val currentOnUpdate by rememberUpdatedState(onUpdateAdjustment)
+
+    val liveTextPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = PosOrangeDark.toArgb()
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.LEFT
+        }
+    }
+    val liveBoxPaint = remember {
+        Paint(Paint.ANTI_ALIAS_FLAG).apply {
+            color = PosOrangeDark.toArgb()
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            textAlign = Paint.Align.CENTER
+        }
+    }
 
     BoxWithConstraints(modifier = modifier.fillMaxSize()) {
         val widthPx = constraints.maxWidth.toFloat().coerceAtLeast(1f)
@@ -130,14 +190,13 @@ fun PdfElementsOverlay(
                         onDragStart = { startOffset ->
                             val nx = startOffset.x / widthPx
                             val ny = startOffset.y / heightPx
-                            // Prefer the currently selected element if the finger touches near it
                             val curKey = currentSelectedKey
                             val curEl = currentElements.firstOrNull { it.key == curKey }
                             val hitSelected = curEl != null && isInsideVisualBox(
                                 el = curEl,
                                 nx = nx,
                                 ny = ny,
-                                pad = 0.032f,
+                                pad = 0.045f,
                                 saved = currentInitial[curEl.key] ?: FieldAdjustment(),
                                 cur = currentPending[curEl.key] ?: FieldAdjustment()
                             )
@@ -172,10 +231,10 @@ fun PdfElementsOverlay(
                     )
                 }
         ) {
-            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(8f, 6f), 0f)
-            val guideEffect = PathEffect.dashPathEffect(floatArrayOf(5f, 5f), 0f)
+            val dashEffect = PathEffect.dashPathEffect(floatArrayOf(6f, 5f), 0f)
+            val guideEffect = PathEffect.dashPathEffect(floatArrayOf(4f, 4f), 0f)
 
-            // Draw unselected elements first
+            // Draw unselected elements lightly so the selected target stands out cleanly
             elements.forEach { el ->
                 if (el.key == selectedKey) return@forEach
                 val saved = initialAdjustments[el.key] ?: FieldAdjustment()
@@ -185,23 +244,23 @@ fun PdfElementsOverlay(
 
                 val left = rect.left * size.width
                 val top = rect.top * size.height
-                val boxW = ((rect.right - rect.left) * size.width).coerceAtLeast(4f)
-                val boxH = ((rect.bottom - rect.top) * size.height).coerceAtLeast(4f)
+                val boxW = ((rect.right - rect.left) * size.width).coerceAtLeast(3f)
+                val boxH = ((rect.bottom - rect.top) * size.height).coerceAtLeast(3f)
 
                 drawRect(
-                    color = if (isModified) PosOrange.copy(alpha = 0.14f) else KopnusNavy.copy(alpha = 0.06f),
+                    color = if (isModified) PosOrange.copy(alpha = 0.14f) else KopnusNavy.copy(alpha = 0.04f),
                     topLeft = Offset(left, top),
                     size = Size(boxW, boxH)
                 )
                 drawRect(
-                    color = if (isModified) PosOrange.copy(alpha = 0.72f) else KopnusNavy.copy(alpha = 0.42f),
+                    color = if (isModified) PosOrange.copy(alpha = 0.72f) else KopnusNavy.copy(alpha = 0.30f),
                     topLeft = Offset(left, top),
                     size = Size(boxW, boxH),
-                    style = Stroke(width = if (isModified) 2.2f else 1.4f, pathEffect = if (isModified) null else dashEffect)
+                    style = Stroke(width = if (isModified) 1.6f else 1.0f, pathEffect = if (isModified) null else dashEffect)
                 )
             }
 
-            // Draw selected element on top with clear alignment guides
+            // Draw selected element on top with real-time live preview & alignment guides
             val sel = elements.firstOrNull { it.key == selectedKey }
             if (sel != null) {
                 val saved = initialAdjustments[sel.key] ?: FieldAdjustment()
@@ -210,69 +269,140 @@ fun PdfElementsOverlay(
 
                 val left = rect.left * size.width
                 val top = rect.top * size.height
-                val boxW = ((rect.right - rect.left) * size.width).coerceAtLeast(8f)
-                val boxH = ((rect.bottom - rect.top) * size.height).coerceAtLeast(8f)
+                val boxW = ((rect.right - rect.left) * size.width).coerceAtLeast(5f)
+                val boxH = ((rect.bottom - rect.top) * size.height).coerceAtLeast(5f)
                 val cx = left + boxW / 2f
                 val cy = top + boxH / 2f
 
-                val hasDelta = abs(cur.dxN - saved.dxN) > 0.0002f ||
-                    abs(cur.dyN - saved.dyN) > 0.0002f ||
+                val hasDelta = abs(cur.dxN - saved.dxN) > 0.00015f ||
+                    abs(cur.dyN - saved.dyN) > 0.00015f ||
                     abs(cur.sizeScale - saved.sizeScale) > 0.005f ||
                     abs(cur.stepScale - saved.stepScale) > 0.005f
 
-                // Ghost outline at original rendered location when shifted
+                // Mask original baked bitmap mark when moved so the live preview feels truly real-time
                 if (hasDelta) {
                     val oL = sel.leftN * size.width
                     val oT = sel.topN * size.height
-                    val oW = ((sel.rightN - sel.leftN) * size.width).coerceAtLeast(6f)
-                    val oH = ((sel.bottomN - sel.topN) * size.height).coerceAtLeast(6f)
+                    val oW = ((sel.rightN - sel.leftN) * size.width).coerceAtLeast(4f)
+                    val oH = ((sel.bottomN - sel.topN) * size.height).coerceAtLeast(4f)
                     drawRect(
-                        color = KopnusNavy.copy(alpha = 0.45f),
+                        color = Color.White.copy(alpha = 0.80f),
+                        topLeft = Offset(oL - 1f, oT - 1f),
+                        size = Size(oW + 2f, oH + 2f)
+                    )
+                    drawRect(
+                        color = KopnusNavy.copy(alpha = 0.42f),
                         topLeft = Offset(oL, oT),
                         size = Size(oW, oH),
-                        style = Stroke(width = 1.6f, pathEffect = guideEffect)
+                        style = Stroke(width = 0.9f, pathEffect = guideEffect)
                     )
                     drawLine(
                         color = PosOrange.copy(alpha = 0.65f),
                         start = Offset(oL + oW / 2f, oT + oH / 2f),
                         end = Offset(cx, cy),
-                        strokeWidth = 1.8f,
+                        strokeWidth = 1.0f,
                         pathEffect = guideEffect
                     )
                 }
 
-                // Subtle extended alignment crosshairs
-                val extX = minOf(size.width * 0.14f, 90f)
-                val extY = minOf(size.height * 0.06f, 60f)
+                // Extended alignment crosshairs to line up with printed form lines/boxes
+                val extX = minOf(size.width * 0.16f, 80f)
+                val extY = minOf(size.height * 0.06f, 50f)
                 drawLine(
                     color = PosOrange.copy(alpha = 0.45f),
                     start = Offset((left - extX).coerceAtLeast(0f), cy),
                     end = Offset((left + boxW + extX).coerceAtMost(size.width), cy),
-                    strokeWidth = 1.3f,
+                    strokeWidth = 0.8f,
                     pathEffect = guideEffect
                 )
                 drawLine(
                     color = PosOrange.copy(alpha = 0.45f),
                     start = Offset(cx, (top - extY).coerceAtLeast(0f)),
                     end = Offset(cx, (top + boxH + extY).coerceAtMost(size.height)),
-                    strokeWidth = 1.3f,
+                    strokeWidth = 0.8f,
                     pathEffect = guideEffect
                 )
 
-                // Active highlight fill & crisp oval/rounded ring around the single selected field
+                // Active highlight fill & crisp ring around the moving element
                 drawRoundRect(
-                    color = PosOrange.copy(alpha = 0.20f),
-                    topLeft = Offset(left - 3f, top - 3f),
-                    size = Size(boxW + 6f, boxH + 6f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(boxH * 0.55f, boxH * 0.55f)
+                    color = PosOrange.copy(alpha = 0.16f),
+                    topLeft = Offset(left - 1.5f, top - 1.5f),
+                    size = Size(boxW + 3f, boxH + 3f),
+                    cornerRadius = CornerRadius(boxH * 0.45f, boxH * 0.45f)
                 )
                 drawRoundRect(
                     color = PosOrange,
-                    topLeft = Offset(left - 3f, top - 3f),
-                    size = Size(boxW + 6f, boxH + 6f),
-                    cornerRadius = androidx.compose.ui.geometry.CornerRadius(boxH * 0.55f, boxH * 0.55f),
-                    style = Stroke(width = 3.2f)
+                    topLeft = Offset(left - 1.5f, top - 1.5f),
+                    size = Size(boxW + 3f, boxH + 3f),
+                    cornerRadius = CornerRadius(boxH * 0.45f, boxH * 0.45f),
+                    style = Stroke(width = 1.6f)
                 )
+
+                // Live real-time glyph preview so the user sees the actual mark/text moving left/right/up/down
+                if (hasDelta) {
+                    when {
+                        sel.kind == DrawnElementKind.CHECK && sel.label.startsWith("Coret", ignoreCase = true) -> {
+                            drawLine(
+                                color = PosOrangeDark,
+                                start = Offset(left + 1f, cy),
+                                end = Offset(left + boxW - 1f, cy),
+                                strokeWidth = (boxH * 0.22f).coerceIn(1.2f, 3.2f),
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        sel.kind == DrawnElementKind.CHECK -> {
+                            val sz = minOf(boxW, boxH) * 0.72f
+                            val strokeW = (sz * 0.18f).coerceIn(1.2f, 3.0f)
+                            drawLine(
+                                color = PosOrangeDark,
+                                start = Offset(cx - sz * 0.35f, cy),
+                                end = Offset(cx - sz * 0.08f, cy + sz * 0.30f),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                            drawLine(
+                                color = PosOrangeDark,
+                                start = Offset(cx - sz * 0.08f, cy + sz * 0.30f),
+                                end = Offset(cx + sz * 0.42f, cy - sz * 0.36f),
+                                strokeWidth = strokeW,
+                                cap = StrokeCap.Round
+                            )
+                        }
+                        sel.isBoxedDigits -> {
+                            val digitsText = sel.label.substringAfterLast(":").trim()
+                            val count = digitsText.length.coerceAtLeast(1)
+                            val cellW = boxW / count
+                            var txtSz = (boxH * 0.80f).coerceAtLeast(4f)
+                            liveBoxPaint.textSize = txtSz
+                            while (txtSz > 3.5f && liveBoxPaint.measureText("W") > cellW * 0.88f) {
+                                txtSz -= 0.4f
+                                liveBoxPaint.textSize = txtSz
+                            }
+                            val fm = liveBoxPaint.fontMetrics
+                            val baseline = cy - (fm.ascent + fm.descent) / 2f
+                            val nc = drawContext.canvas.nativeCanvas
+                            digitsText.forEachIndexed { idx, ch ->
+                                val cellCx = left + (idx + 0.5f) * cellW
+                                nc.drawText(ch.toString(), cellCx, baseline, liveBoxPaint)
+                            }
+                        }
+                        sel.kind == DrawnElementKind.TEXT -> {
+                            val previewText = sel.label
+                            var txtSz = (boxH * 0.78f).coerceAtLeast(4f)
+                            liveTextPaint.textSize = txtSz
+                            liveTextPaint.textScaleX = 1f
+                            val measured = liveTextPaint.measureText(previewText)
+                            if (measured > boxW && measured > 0f) {
+                                liveTextPaint.textScaleX = (boxW / measured).coerceIn(0.62f, 1f)
+                            }
+                            val fm = liveTextPaint.fontMetrics
+                            val baseline = cy - (fm.ascent + fm.descent) / 2f
+                            drawContext.canvas.nativeCanvas.drawText(previewText, left + 1f, baseline, liveTextPaint)
+                            liveTextPaint.textScaleX = 1f
+                        }
+                        else -> Unit
+                    }
+                }
 
                 // Boxed-digit spacing tick preview
                 if (sel.isBoxedDigits) {
@@ -282,23 +412,23 @@ fun PdfElementsOverlay(
                     for (i in 1 until count) {
                         val tx = left + i * tickStep
                         drawLine(
-                            color = PosOrangeDark.copy(alpha = 0.65f),
+                            color = PosOrangeDark.copy(alpha = 0.55f),
                             start = Offset(tx, top),
                             end = Offset(tx, top + boxH),
-                            strokeWidth = 1.2f
+                            strokeWidth = 0.7f
                         )
                     }
                 }
 
-                // Corner grip dots
-                val dotR = 4.2f
+                // Subtle corner grip dots sized proportionally for zoomed view
+                val dotR = 2.4f
                 listOf(
                     Offset(left, top),
                     Offset(left + boxW, top),
                     Offset(left, top + boxH),
                     Offset(left + boxW, top + boxH)
                 ).forEach { corner ->
-                    drawCircle(color = Color.White, radius = dotR + 1.5f, center = corner)
+                    drawCircle(color = Color.White, radius = dotR + 0.9f, center = corner)
                     drawCircle(color = PosOrangeDark, radius = dotR, center = corner)
                 }
             }
@@ -368,7 +498,7 @@ private fun findBestHitElement(
             el = el,
             nx = nx,
             ny = ny,
-            pad = 0.018f,
+            pad = 0.020f,
             saved = initialAdjustments[el.key] ?: FieldAdjustment(),
             cur = pendingAdjustments[el.key] ?: FieldAdjustment()
         )
@@ -408,6 +538,7 @@ fun PdfPositionControlPanel(
     val selectedElement = elements.firstOrNull { it.key == selectedKey }
     val selectedAdj = selectedElement?.let { pendingAdjustments[it.key] } ?: FieldAdjustment()
     val hasAnyPageOverride = pendingAdjustments.values.any { !it.isDefault() }
+    val displayLabels = remember(elements) { buildDisplayLabels(elements) }
 
     Surface(
         tonalElevation = 6.dp,
@@ -420,10 +551,10 @@ fun PdfPositionControlPanel(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 14.dp, vertical = 10.dp),
-            verticalArrangement = Arrangement.spacedBy(8.dp)
+                .padding(horizontal = 14.dp, vertical = 8.dp),
+            verticalArrangement = Arrangement.spacedBy(6.dp)
         ) {
-            // Header row: active field info or instruction + close button
+            // Header row: active field info or instruction + compact backup icons + close button
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
@@ -444,11 +575,12 @@ fun PdfPositionControlPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontWeight = FontWeight.Bold,
                                     color = PosOrangeDark,
+                                    maxLines = 1,
                                     modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                                 )
                             }
                             Text(
-                                text = selectedElement.label,
+                                text = displayLabels[selectedElement.key] ?: selectedElement.label,
                                 style = MaterialTheme.typography.titleSmall,
                                 fontWeight = FontWeight.Bold,
                                 color = KopnusNavy,
@@ -459,7 +591,7 @@ fun PdfPositionControlPanel(
                         val dxMm = formatSignedMm(selectedAdj.dxN * pageWidthMm)
                         val dyMm = formatSignedMm(selectedAdj.dyN * pageHeightMm)
                         Text(
-                            text = "Geser X: $dxMm • Y: $dyMm • Seret di kertas atau pakai panah",
+                            text = "X: $dxMm • Y: $dyMm • Geser live lalu klik Simpan",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = JetBrainsMono,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -468,46 +600,48 @@ fun PdfPositionControlPanel(
                         )
                     } else {
                         Text(
-                            text = "Mode Atur Posisi Satu per Satu",
+                            text = "Atur Posisi Satu per Satu",
                             style = MaterialTheme.typography.titleSmall,
                             fontWeight = FontWeight.Bold,
-                            color = KopnusNavy
+                            color = KopnusNavy,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
                         )
                         Text(
                             text = if (elements.isEmpty()) {
                                 "Tidak ada isian tergambar pada halaman ini."
                             } else {
-                                "Ketuk satu jawaban untuk melingkari & menggesernya sendiri (kiri/kanan/atas/bawah). Yang lain tetap diam."
+                                "Pilih satu kolom di bawah atau ketuk di kertas untuk zoom fokus."
                             },
                             style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 2,
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                 }
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    if (selectedElement != null) {
-                        IconButton(
-                            onClick = onExportBackup,
-                            modifier = Modifier.testTag("editor_export_backup_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileDownload,
-                                contentDescription = "Export setelan posisi",
-                                tint = KopnusNavy,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
-                        IconButton(
-                            onClick = onImportBackup,
-                            modifier = Modifier.testTag("editor_import_backup_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.FileUpload,
-                                contentDescription = "Upload setelan posisi",
-                                tint = PosOrangeDark,
-                                modifier = Modifier.size(20.dp)
-                            )
-                        }
+                    IconButton(
+                        onClick = onExportBackup,
+                        modifier = Modifier.testTag("editor_export_backup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileDownload,
+                            contentDescription = "Export setelan posisi",
+                            tint = KopnusNavy,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                    IconButton(
+                        onClick = onImportBackup,
+                        modifier = Modifier.testTag("editor_import_backup_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.FileUpload,
+                            contentDescription = "Upload setelan posisi",
+                            tint = PosOrangeDark,
+                            modifier = Modifier.size(20.dp)
+                        )
                     }
                     IconButton(
                         onClick = onExitEditMode,
@@ -518,51 +652,6 @@ fun PdfPositionControlPanel(
                             contentDescription = "Tutup mode atur posisi",
                             tint = KopnusNavy
                         )
-                    }
-                }
-            }
-
-            // Prominent Export / Upload row when browsing fields (before selecting a specific element)
-            if (selectedElement == null) {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    OutlinedButton(
-                        onClick = onExportBackup,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, KopnusNavy.copy(alpha = 0.35f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("editor_export_backup_wide_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileDownload,
-                            contentDescription = null,
-                            tint = KopnusNavy,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Export Setelan", color = KopnusNavy, maxLines = 1)
-                    }
-                    OutlinedButton(
-                        onClick = onImportBackup,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, PosOrange.copy(alpha = 0.6f)),
-                        modifier = Modifier
-                            .weight(1f)
-                            .height(48.dp)
-                            .testTag("editor_import_backup_wide_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.FileUpload,
-                            contentDescription = null,
-                            tint = PosOrangeDark,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(6.dp))
-                        Text("Upload Setelan", color = PosOrangeDark, maxLines = 1)
                     }
                 }
             }
@@ -578,6 +667,7 @@ fun PdfPositionControlPanel(
                     elements.forEach { el ->
                         val isSel = el.key == selectedKey
                         val isMod = pendingAdjustments[el.key]?.isDefault() == false
+                        val chipTitle = displayLabels[el.key] ?: el.label
                         FilterChip(
                             selected = isSel,
                             onClick = { onSelectElement(el.key) },
@@ -595,9 +685,10 @@ fun PdfPositionControlPanel(
                                         )
                                     }
                                     Text(
-                                        text = el.label.take(18),
+                                        text = chipTitle.take(20),
                                         style = MaterialTheme.typography.labelSmall,
-                                        maxLines = 1
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             },
@@ -618,8 +709,8 @@ fun PdfPositionControlPanel(
                     val stepDxN = stepMm / pageWidthMm
                     val stepDyN = stepMm / pageHeightMm
 
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                        // D-Pad + Step toggle + Zoom + Reset Element
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        // D-Pad + Step toggle + Zoom Fokus toggle + Reset Element
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
@@ -676,7 +767,7 @@ fun PdfPositionControlPanel(
                             }
 
                             Row(
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
+                                horizontalArrangement = Arrangement.spacedBy(2.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 OutlinedButton(
@@ -684,14 +775,17 @@ fun PdfPositionControlPanel(
                                     shape = RoundedCornerShape(10.dp),
                                     border = BorderStroke(1.dp, PosOrange.copy(alpha = 0.6f)),
                                     contentPadding = ButtonDefaults.TextButtonContentPadding,
-                                    modifier = Modifier.testTag("toggle_nudge_step_button")
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("toggle_nudge_step_button")
                                 ) {
                                     Text(
-                                        text = if (stepMm <= 0.3f) "0.2 mm" else "1.0 mm",
+                                        text = if (stepMm <= 0.3f) "0.2" else "1.0",
                                         style = MaterialTheme.typography.labelMedium,
                                         fontFamily = JetBrainsMono,
                                         fontWeight = FontWeight.Bold,
-                                        color = PosOrangeDark
+                                        color = PosOrangeDark,
+                                        maxLines = 1
                                     )
                                 }
                                 IconButton(
@@ -704,7 +798,7 @@ fun PdfPositionControlPanel(
                                 ) {
                                     Icon(
                                         imageVector = if (isZoomedEdit) Icons.Rounded.ZoomOut else Icons.Rounded.ZoomIn,
-                                        contentDescription = if (isZoomedEdit) "Perkecil tampilan" else "Perbesar 2x",
+                                        contentDescription = if (isZoomedEdit) "Lihat halaman penuh" else "Zoom fokus kolom",
                                         modifier = Modifier.size(20.dp)
                                     )
                                 }
@@ -726,14 +820,15 @@ fun PdfPositionControlPanel(
                         Row(
                             modifier = Modifier.fillMaxWidth(),
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
                             Text(
                                 text = "Ukuran",
                                 style = MaterialTheme.typography.labelMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = KopnusNavy,
-                                modifier = Modifier.width(84.dp)
+                                maxLines = 1,
+                                modifier = Modifier.width(64.dp)
                             )
                             Slider(
                                 value = selectedAdj.sizeScale,
@@ -752,6 +847,7 @@ fun PdfPositionControlPanel(
                                 style = MaterialTheme.typography.labelSmall,
                                 fontFamily = JetBrainsMono,
                                 color = KopnusNavy,
+                                maxLines = 1,
                                 modifier = Modifier.width(42.dp)
                             )
                         }
@@ -761,14 +857,15 @@ fun PdfPositionControlPanel(
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Spasi Kotak",
+                                    text = "Spasi",
                                     style = MaterialTheme.typography.labelMedium,
                                     fontWeight = FontWeight.SemiBold,
                                     color = PosOrangeDark,
-                                    modifier = Modifier.width(84.dp)
+                                    maxLines = 1,
+                                    modifier = Modifier.width(64.dp)
                                 )
                                 Slider(
                                     value = selectedAdj.stepScale,
@@ -789,6 +886,7 @@ fun PdfPositionControlPanel(
                                     style = MaterialTheme.typography.labelSmall,
                                     fontFamily = JetBrainsMono,
                                     color = PosOrangeDark,
+                                    maxLines = 1,
                                     modifier = Modifier.width(42.dp)
                                 )
                             }
@@ -797,7 +895,7 @@ fun PdfPositionControlPanel(
                 }
             }
 
-            // Footer save / reset page row
+            // Footer save / reset page row (concise labels so large system fonts never truncate)
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp),
@@ -812,7 +910,7 @@ fun PdfPositionControlPanel(
                         .height(48.dp)
                         .testTag("reset_page_positions_button")
                 ) {
-                    Text("Reset Halaman", maxLines = 1)
+                    Text("Reset", maxLines = 1, overflow = TextOverflow.Ellipsis)
                 }
 
                 Button(
@@ -834,9 +932,10 @@ fun PdfPositionControlPanel(
                     )
                     Spacer(Modifier.width(6.dp))
                     Text(
-                        text = if (hasUnsavedChanges) "Simpan & Terapkan*" else "Simpan & Terapkan",
+                        text = if (hasUnsavedChanges) "Simpan*" else "Simpan",
                         fontWeight = FontWeight.Bold,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

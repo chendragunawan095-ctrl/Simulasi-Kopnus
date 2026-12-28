@@ -17,6 +17,8 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.FamilyRestroom
 import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Link
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PhoneInTalk
 import androidx.compose.material.icons.rounded.SwapHoriz
@@ -31,6 +33,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -340,15 +343,39 @@ fun StepDataPensiun(payload: Map<String, String>, onUpdate: (String, String) -> 
             }
 
             FormTextField("Nomor Pensiun (Nopen)", v(FormKeys.NOPEN), { onUpdate(FormKeys.NOPEN, it) }, mono = true)
-            FormTextField("Nomor SK Pensiun", v(FormKeys.NO_SK_PENSIUN), { onUpdate(FormKeys.NO_SK_PENSIUN, it) }, mono = true)
+            FormTextField(
+                label = "Nomor SK Pensiun",
+                value = v(FormKeys.NO_SK_PENSIUN),
+                onValueChange = { onUpdate(FormKeys.NO_SK_PENSIUN, it) },
+                helperText = "Terhubung otomatis ke TTPJ & seluruh formulir lain",
+                mono = true
+            )
             FormChipSelector(
                 label = "Status Penerima Pensiun",
                 options = listOf("Sendiri" to "Sendiri", "Janda" to "Janda", "Duda" to "Duda"),
                 selected = v(FormKeys.JENIS_PENSIUN),
                 onSelect = { onUpdate(FormKeys.JENIS_PENSIUN, it) }
             )
-            FormTextField("Nama Penerima (kosongkan jika sama dgn KTP)", v(FormKeys.NAMA_PENERIMA), { onUpdate(FormKeys.NAMA_PENERIMA, it) }, capitalization = KeyboardCapitalization.Characters)
-            FormRupiahField("Gaji Pensiun per Bulan", v(FormKeys.GAJI_PENSIUN), { onUpdate(FormKeys.GAJI_PENSIUN, it) })
+            if (FormKeys.isJenisPensiunJandaDuda(payload)) {
+                Text(
+                    text = "Status Janda/Duda aktif: input pasangan otomatis dikunci & Ahli Waris diset Anak Kandung.",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = AmberDraft
+                )
+            }
+            FormTextField(
+                label = "Nama Penerima (kosongkan jika sama dgn KTP)",
+                value = v(FormKeys.NAMA_PENERIMA),
+                onValueChange = { onUpdate(FormKeys.NAMA_PENERIMA, it) },
+                placeholder = v(FormKeys.NAMA_LENGKAP).ifBlank { "Sama dengan KTP" },
+                capitalization = KeyboardCapitalization.Characters
+            )
+            FormRupiahField(
+                label = "Gaji Pensiun per Bulan",
+                rawDigits = v(FormKeys.GAJI_PENSIUN),
+                onDigitsChange = { onUpdate(FormKeys.GAJI_PENSIUN, it) },
+                helperText = "Terhubung otomatis ke Gaji Bersih Bulan Terakhir"
+            )
 
             if (isAsabri) {
                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -388,18 +415,91 @@ fun StepDataPensiun(payload: Map<String, String>, onUpdate: (String, String) -> 
 @Composable
 fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, String) -> Unit) {
     fun v(k: String) = payload[k].orEmpty()
+    val spouseDisabled = FormKeys.isSpouseDisabled(payload)
+    val isJandaDuda = FormKeys.isJenisPensiunJandaDuda(payload)
+    val spouseRole = FormKeys.spouseLabel(payload)
+    val spouseRoleTitle = if (spouseRole == "SUAMI") "Suami" else "Istri"
+    val hasSpouseData = v(FormKeys.NAMA_PASANGAN).isNotBlank() || v(FormKeys.NIK_PASANGAN).isNotBlank()
+    val ktpAlamatPreview = listOf(v(FormKeys.ALAMAT_KTP), v(FormKeys.KEL_KTP), v(FormKeys.KOTA_KTP))
+        .filter { it.isNotBlank() }
+        .joinToString(", ")
 
     Column(verticalArrangement = Arrangement.spacedBy(14.dp)) {
         SectionCard(
             title = "Data Suami / Istri (Pasangan)",
-            subtitle = "Dipakai untuk Pembukaan Rekening & Surat Dana Talangan (jika Take Over).",
+            subtitle = if (spouseDisabled) {
+                "Dinonaktifkan otomatis sesuai status pensiun / perkawinan."
+            } else {
+                "Otomatis terhubung ke Pembukaan Rekening, Dantal, & Ahli Waris."
+            },
             icon = Icons.Rounded.FamilyRestroom
         ) {
-            FormTextField("Nama Suami / Istri", v(FormKeys.NAMA_PASANGAN), { onUpdate(FormKeys.NAMA_PASANGAN, it) }, capitalization = KeyboardCapitalization.Characters)
-            FormTextField("NIK Pasangan", v(FormKeys.NIK_PASANGAN), { onUpdate(FormKeys.NIK_PASANGAN, it.filter { c -> c.isDigit() }.take(16)) }, keyboardType = KeyboardType.Number, mono = true)
-            FormTextField("Tempat, Tgl Lahir Pasangan", v(FormKeys.TTL_PASANGAN), { onUpdate(FormKeys.TTL_PASANGAN, it) }, placeholder = "Contoh: Bungo, 10-03-1965")
-            FormTextField("Alamat Pasangan (kosongkan jika sama)", v(FormKeys.ALAMAT_PASANGAN), { onUpdate(FormKeys.ALAMAT_PASANGAN, it) }, singleLine = false)
-            FormRupiahField("Penghasilan Pasangan / Bulan", v(FormKeys.PENGHASILAN_PASANGAN), { onUpdate(FormKeys.PENGHASILAN_PASANGAN, it) })
+            if (spouseDisabled) {
+                Surface(
+                    shape = RoundedCornerShape(12.dp),
+                    color = AmberContainer,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Row(
+                        modifier = Modifier.padding(12.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = AmberDraft,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(10.dp))
+                        Text(
+                            text = if (isJandaDuda) {
+                                "Jenis Pensiun ${v(FormKeys.JENIS_PENSIUN)} — kolom data pasangan dikunci otomatis & Ahli Waris diarahkan ke Anak Kandung."
+                            } else {
+                                "Status Perkawinan ${v(FormKeys.STATUS_KAWIN)} — kolom data pasangan dikunci otomatis."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.Medium,
+                            color = AmberDraft
+                        )
+                    }
+                }
+            }
+            FormTextField(
+                label = "Nama Suami / Istri",
+                value = v(FormKeys.NAMA_PASANGAN),
+                onValueChange = { onUpdate(FormKeys.NAMA_PASANGAN, it) },
+                capitalization = KeyboardCapitalization.Characters,
+                enabled = !spouseDisabled
+            )
+            FormTextField(
+                label = "NIK Pasangan",
+                value = v(FormKeys.NIK_PASANGAN),
+                onValueChange = { onUpdate(FormKeys.NIK_PASANGAN, it.filter { c -> c.isDigit() }.take(16)) },
+                keyboardType = KeyboardType.Number,
+                mono = true,
+                enabled = !spouseDisabled
+            )
+            FormTextField(
+                label = "Tempat, Tgl Lahir Pasangan",
+                value = v(FormKeys.TTL_PASANGAN),
+                onValueChange = { onUpdate(FormKeys.TTL_PASANGAN, it) },
+                placeholder = "Contoh: Bungo, 10-03-1965",
+                enabled = !spouseDisabled
+            )
+            FormTextField(
+                label = "Alamat Pasangan (kosongkan jika sama)",
+                value = v(FormKeys.ALAMAT_PASANGAN),
+                onValueChange = { onUpdate(FormKeys.ALAMAT_PASANGAN, it) },
+                placeholder = if (ktpAlamatPreview.isNotBlank()) "Sama dgn KTP: $ktpAlamatPreview" else "Sama dengan alamat KTP",
+                singleLine = false,
+                enabled = !spouseDisabled
+            )
+            FormRupiahField(
+                label = "Penghasilan Pasangan / Bulan",
+                rawDigits = v(FormKeys.PENGHASILAN_PASANGAN),
+                onDigitsChange = { onUpdate(FormKeys.PENGHASILAN_PASANGAN, it) },
+                enabled = !spouseDisabled
+            )
         }
 
         SectionCard(
@@ -407,9 +507,77 @@ fun StepPasanganAhliWaris(payload: Map<String, String>, onUpdate: (String, Strin
             subtitle = "Data ahli waris untuk formulir aplikasi & SPK.",
             icon = Icons.Rounded.Person
         ) {
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = if (spouseDisabled) AmberContainer else EmeraldContainer,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Link,
+                        contentDescription = null,
+                        tint = if (spouseDisabled) AmberDraft else EmeraldReady,
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = if (spouseDisabled) {
+                            "Status Janda / Duda / tidak menikah — hubungan ahli waris otomatis Anak Kandung."
+                        } else {
+                            "Status Menikah — ahli waris otomatis $spouseRoleTitle & terhubung dengan data pasangan."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = if (spouseDisabled) AmberDraft else EmeraldReady
+                    )
+                }
+            }
+            if (!spouseDisabled) {
+                OutlinedButton(
+                    onClick = {
+                        onUpdate(FormKeys.HUBUNGAN_AHLI_WARIS, spouseRole)
+                        onUpdate(FormKeys.NIK_AHLI_WARIS, v(FormKeys.NIK_PASANGAN))
+                        onUpdate(FormKeys.NAMA_AHLI_WARIS, v(FormKeys.NAMA_PASANGAN))
+                        val almtPasangan = v(FormKeys.ALAMAT_PASANGAN)
+                        if (almtPasangan.isNotBlank()) {
+                            onUpdate(FormKeys.ALAMAT_AHLI_WARIS, almtPasangan)
+                        } else {
+                            onUpdate(FormKeys.ALAMAT_AHLI_WARIS, v(FormKeys.ALAMAT_KTP))
+                            onUpdate(FormKeys.RT_RW_AW, v(FormKeys.RT_RW_KTP))
+                            onUpdate(FormKeys.KEL_AW, v(FormKeys.KEL_KTP))
+                            onUpdate(FormKeys.KEC_AW, v(FormKeys.KEC_KTP))
+                            onUpdate(FormKeys.KOTA_AW, v(FormKeys.KOTA_KTP))
+                            onUpdate(FormKeys.KODE_POS_AW, v(FormKeys.KODE_POS_KTP).filter { c -> c.isDigit() }.take(5))
+                            onUpdate(FormKeys.TINGGAL_SEJAK_AW, v(FormKeys.TINGGAL_SEJAK_KTP))
+                        }
+                    },
+                    enabled = hasSpouseData,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("copy_spouse_to_heir_button")
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ContentCopy,
+                        contentDescription = "Salin data $spouseRoleTitle ke ahli waris",
+                        modifier = Modifier.size(16.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text("SALIN DATA $spouseRole")
+                }
+            }
             FormTextField("NIK Ahli Waris", v(FormKeys.NIK_AHLI_WARIS), { onUpdate(FormKeys.NIK_AHLI_WARIS, it.filter { c -> c.isDigit() }.take(16)) }, keyboardType = KeyboardType.Number, mono = true)
             FormTextField("Nama Ahli Waris", v(FormKeys.NAMA_AHLI_WARIS), { onUpdate(FormKeys.NAMA_AHLI_WARIS, it) }, capitalization = KeyboardCapitalization.Characters)
-            FormTextField("Hubungan Keluarga", v(FormKeys.HUBUNGAN_AHLI_WARIS), { onUpdate(FormKeys.HUBUNGAN_AHLI_WARIS, it) }, placeholder = "Anak Kandung / Istri / Suami")
+            FormTextField(
+                label = "Hubungan Keluarga",
+                value = v(FormKeys.HUBUNGAN_AHLI_WARIS),
+                onValueChange = { onUpdate(FormKeys.HUBUNGAN_AHLI_WARIS, it) },
+                placeholder = if (spouseDisabled) "ANAK KANDUNG" else spouseRole,
+                helperText = if (spouseDisabled) "Otomatis ANAK KANDUNG (Janda / Duda / tidak menikah)" else "Otomatis $spouseRole (bisa diubah jika berbeda)"
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormTextField("No. HP Ahli Waris", v(FormKeys.HP_AW), { onUpdate(FormKeys.HP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
                 FormTextField("Telp Rumah", v(FormKeys.TELP_AW), { onUpdate(FormKeys.TELP_AW, it) }, keyboardType = KeyboardType.Phone, mono = true, modifier = Modifier.weight(1f))
@@ -577,7 +745,13 @@ fun StepPinjamanTtu(payload: Map<String, String>, onUpdate: (String, String) -> 
                 }
             }
             FormTextField("Nomor Perjanjian Kredit (PK)", v(FormKeys.NO_PK), { onUpdate(FormKeys.NO_PK, it) }, placeholder = "001/PR-PSN/XII/2026", mono = true)
-            FormTextField("No. Rek Simpanan Harian Oren", v(FormKeys.NO_REK_OREN), { onUpdate(FormKeys.NO_REK_OREN, it) }, mono = true)
+            FormTextField(
+                label = "No. Rek Simpanan Harian Oren",
+                value = v(FormKeys.NO_REK_OREN),
+                onValueChange = { onUpdate(FormKeys.NO_REK_OREN, it) },
+                helperText = "Terhubung otomatis ke No. Rekening Baru (Mutasi)",
+                mono = true
+            )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormTextField("No. Keanggotaan", v(FormKeys.NO_ANGGOTA), { onUpdate(FormKeys.NO_ANGGOTA, it) }, mono = true, modifier = Modifier.weight(1f))
                 FormTextField("No. Rek Kredit", v(FormKeys.NO_REK_KREDIT), { onUpdate(FormKeys.NO_REK_KREDIT, it) }, mono = true, modifier = Modifier.weight(1f))
@@ -610,7 +784,13 @@ fun StepPinjamanTtu(payload: Map<String, String>, onUpdate: (String, String) -> 
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormRupiahField("Materai", v(FormKeys.TTU_MATERAI), { onUpdate(FormKeys.TTU_MATERAI, it) }, modifier = Modifier.weight(1f))
-                FormRupiahField("Pelunasan Bank Lain", v(FormKeys.TTU_PELUNASAN_BANK), { onUpdate(FormKeys.TTU_PELUNASAN_BANK, it) }, modifier = Modifier.weight(1f))
+                FormRupiahField(
+                    label = "Pelunasan Bank Lain",
+                    rawDigits = v(FormKeys.TTU_PELUNASAN_BANK),
+                    onDigitsChange = { onUpdate(FormKeys.TTU_PELUNASAN_BANK, it) },
+                    helperText = if (FormKeys.isTakeOver(payload)) "Sinkron dgn Nominal Dantal" else null,
+                    modifier = Modifier.weight(1f)
+                )
             }
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 FormRupiahField("Top Up Kopnus", v(FormKeys.TTU_TOPUP_KOPNUS), { onUpdate(FormKeys.TTU_TOPUP_KOPNUS, it) }, modifier = Modifier.weight(1f))

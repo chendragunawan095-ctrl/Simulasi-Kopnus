@@ -77,8 +77,14 @@ interface SimulationDao {
     @Query("SELECT * FROM simulations ORDER BY createdAt DESC LIMIT 500")
     fun observeAll(): Flow<List<SimulationEntity>>
 
+    @Query("SELECT * FROM simulations ORDER BY createdAt DESC LIMIT 1000")
+    suspend fun getAllOnce(): List<SimulationEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun insert(entity: SimulationEntity): Long
+
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    suspend fun insertAll(items: List<SimulationEntity>)
 
     @Query("DELETE FROM simulations WHERE id = :id")
     suspend fun deleteById(id: Long)

@@ -139,10 +139,13 @@ private fun KopnusposApp(
     val currentRule by viewModel.currentRule.collectAsStateWithLifecycle()
     val livePreview by viewModel.livePreview.collectAsStateWithLifecycle()
     val adminRatePercent by viewModel.adminRatePercent.collectAsStateWithLifecycle()
+    val savedSimulations by viewModel.savedSimulations.collectAsStateWithLifecycle()
     val filteredHistory by viewModel.filteredHistory.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val formVm = rememberKopnusFormViewModel()
+    val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
+    val savedFormCount = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items?.size ?: 0
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
 
     LaunchedEffect(viewModel) {
@@ -346,16 +349,26 @@ private fun KopnusposApp(
                         AppTab.HISTORY -> HistoryScreen(
                             items = filteredHistory,
                             query = uiState.historyQuery,
+                            totalSavedCount = savedSimulations.size,
                             onQueryChange = viewModel::updateHistoryQuery,
                             onOpen = viewModel::openSavedSimulation,
                             onOpenForm = { saved -> viewModel.openFormWithSimulation(saved.result) },
-                            onDelete = viewModel::deleteSavedSimulation
+                            onDelete = viewModel::deleteSavedSimulation,
+                            onExportToUri = { uri -> viewModel.exportSimulationsToUri(context, uri) },
+                            onShareExport = { fileName -> viewModel.shareSimulationsBackup(context, fileName) },
+                            onImportFromUri = { uri ->
+                                viewModel.importBackupFromUri(context, uri) { rawJson ->
+                                    formVm.importApplicationsRawJson(rawJson)
+                                }
+                            }
                         )
                         AppTab.SETTINGS -> SettingsScreen(
                             aoProfile = aoProfile,
                             accountInfo = accountInfo,
                             darkMode = darkMode,
                             adminRatePercent = adminRatePercent,
+                            savedSimCount = savedSimulations.size,
+                            savedFormCount = savedFormCount,
                             onSaveAoProfile = viewModel::saveAoProfile,
                             onSaveSignature = viewModel::saveAoSignature,
                             onUnlockSignature = viewModel::unlockAoSignature,
@@ -363,7 +376,18 @@ private fun KopnusposApp(
                             onSaveAdminRatePercent = viewModel::saveAdminRatePercent,
                             onOpenInsuranceMaster = { viewModel.setInsuranceMasterVisible(true) },
                             onToggleDarkMode = viewModel::toggleDarkMode,
-                            onLockOrSetupAuth = viewModel::lockApp
+                            onLockOrSetupAuth = viewModel::lockApp,
+                            onExportFullBackupToUri = { uri ->
+                                viewModel.exportFullBackupToUri(context, uri, formVm.getCurrentApplications())
+                            },
+                            onShareFullBackup = { fileName ->
+                                viewModel.shareFullBackup(context, formVm.getCurrentApplications(), fileName)
+                            },
+                            onImportBackupFromUri = { uri ->
+                                viewModel.importBackupFromUri(context, uri) { rawJson ->
+                                    formVm.importApplicationsRawJson(rawJson)
+                                }
+                            }
                         )
                     }
                 }

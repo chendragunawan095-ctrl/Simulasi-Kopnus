@@ -1,6 +1,13 @@
 package com.example.ui.screens
 
+import android.content.ClipData
+import android.content.ClipboardManager
+import android.content.Context
 import android.graphics.Bitmap
+import android.net.Uri
+import android.widget.Toast
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -24,13 +31,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
+import androidx.compose.material.icons.rounded.Chat
+import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Email
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
+import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Storage
 import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
@@ -63,8 +78,10 @@ import com.example.domain.AoProfile
 import com.example.domain.AppUpdateCheckState
 import com.example.domain.AppUpdateChecker
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
+import com.example.domain.InstalledAppIdentity
 import com.example.domain.LoanCalculator
 import com.example.domain.LocalAccountInfo
+import com.example.domain.RemoteAppVersion
 import com.example.ui.components.SignaturePadCard
 import com.example.ui.theme.JetBrainsMono
 import kotlinx.coroutines.launch
@@ -75,6 +92,8 @@ fun SettingsScreen(
     accountInfo: LocalAccountInfo,
     darkMode: Boolean,
     adminRatePercent: Double,
+    savedSimCount: Int = 0,
+    savedFormCount: Int = 0,
     onSaveAoProfile: (String, String) -> Unit,
     onSaveSignature: (Bitmap) -> Unit,
     onUnlockSignature: () -> Unit,
@@ -83,6 +102,9 @@ fun SettingsScreen(
     onOpenInsuranceMaster: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onLockOrSetupAuth: () -> Unit,
+    onExportFullBackupToUri: (Uri) -> Unit = {},
+    onShareFullBackup: (String) -> Unit = {},
+    onImportBackupFromUri: (Uri) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -90,7 +112,24 @@ fun SettingsScreen(
     var nameInput by remember(aoProfile.name) { mutableStateOf(aoProfile.name) }
     var phoneInput by remember(aoProfile.phone) { mutableStateOf(aoProfile.phone) }
     var showAdminDialog by remember { mutableStateOf(false) }
+    var showFullBackupDialog by remember { mutableStateOf(false) }
     var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+    val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
+
+    val fullBackupFileName = remember(savedSimCount, savedFormCount) {
+        "KopnusBackup_${savedSimCount}sim_${savedFormCount}form.json"
+    }
+    val exportFullLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) onExportFullBackupToUri(uri)
+        showFullBackupDialog = false
+    }
+    val importAnyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) onImportBackupFromUri(uri)
+    }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
         LazyColumn(
@@ -375,21 +414,47 @@ fun SettingsScreen(
                 }
             }
 
+            // Unified Backup & Restore Card (Simulasi + Formulir)
+            item {
+                BackupRestoreCard(
+                    savedSimCount = savedSimCount,
+                    savedFormCount = savedFormCount,
+                    onExportAll = { showFullBackupDialog = true },
+                    onImportAny = {
+                        importAnyLauncher.launch(
+                            arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")
+                        )
+                    }
+                )
+            }
+
             // In-Place App Update Card
             item {
                 AppUpdateCard(
+                    appIdentity = appIdentity,
                     updateState = updateState,
                     onCheckUpdate = {
                         if (updateState !is AppUpdateCheckState.Checking) {
                             scope.launch {
                                 updateState = AppUpdateCheckState.Checking
-                                updateState = AppUpdateChecker.checkForUpdate()
+                                updateState = AppUpdateChecker.checkForUpdate(appIdentity.signingSha256)
                             }
                         }
                     },
-                    onDownloadApk = { url -> AppUpdateChecker.openExternalUrl(context, url) },
-                    onOpenReleases = {
-                        AppUpdateChecker.openExternalUrl(context, AppUpdateChecker.RELEASES_PAGE_URL)
+                    onCopyFingerprint = {
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(
+                            ClipData.newPlainText("Kopnus SHA-256", appIdentity.signingSha256)
+                        )
+                        Toast.makeText(context, "Sidik kunci SHA-256 disalin.", Toast.LENGTH_SHORT).show()
+                    },
+                    onRequestUpdateWhatsApp = { remote ->
+                        AppUpdateChecker.requestUpdateViaWhatsApp(
+                            context = context,
+                            localIdentity = appIdentity,
+                            remote = remote,
+                            aoName = aoProfile.name
+                        )
                     }
                 )
             }
@@ -521,14 +586,158 @@ fun SettingsScreen(
             }
         )
     }
+
+    if (showFullBackupDialog) {
+        AlertDialog(
+            onDismissRequest = { showFullBackupDialog = false },
+            title = { Text("Cadangkan Semua Data") },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    Text(
+                        text = "Export $savedSimCount simulasi dan $savedFormCount berkas formulir ke dalam satu file cadangan .json agar aman saat ganti HP atau reinstall.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Button(
+                        onClick = { exportFullLauncher.launch(fullBackupFileName) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_full_backup_save_button")
+                    ) {
+                        Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Simpan ke File (.json)", maxLines = 1)
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            showFullBackupDialog = false
+                            onShareFullBackup(fullBackupFileName)
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("settings_full_backup_share_button")
+                    ) {
+                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Bagikan (WhatsApp / Lainnya)", maxLines = 1)
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = {
+                TextButton(onClick = { showFullBackupDialog = false }) {
+                    Text("Tutup")
+                }
+            }
+        )
+    }
+}
+
+@Composable
+private fun BackupRestoreCard(
+    savedSimCount: Int,
+    savedFormCount: Int,
+    onExportAll: () -> Unit,
+    onImportAny: () -> Unit
+) {
+    val hasAny = savedSimCount > 0 || savedFormCount > 0
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(MaterialTheme.colorScheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Storage,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.primary,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Cadangan & Pulihkan Data",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "$savedSimCount Simulasi • $savedFormCount Formulir",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = JetBrainsMono,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            Text(
+                text = "Simpan seluruh laporan simulasi dan formulir nasabah ke file .json. Saat import, aplikasi otomatis mengenali file gabungan, simulasi saja, atau formulir saja.",
+                style = MaterialTheme.typography.bodySmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onExportAll,
+                    enabled = hasAny,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("settings_export_all_backup_button")
+                ) {
+                    Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Export", maxLines = 1)
+                }
+                Button(
+                    onClick = onImportAny,
+                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("settings_import_all_backup_button")
+                ) {
+                    Icon(Icons.Rounded.FileUpload, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Import", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+            }
+        }
+    }
 }
 
 @Composable
 private fun AppUpdateCard(
+    appIdentity: InstalledAppIdentity,
     updateState: AppUpdateCheckState,
     onCheckUpdate: () -> Unit,
-    onDownloadApk: (String) -> Unit,
-    onOpenReleases: () -> Unit
+    onCopyFingerprint: () -> Unit,
+    onRequestUpdateWhatsApp: (RemoteAppVersion) -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -580,11 +789,55 @@ private fun AppUpdateCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Pembaruan dipasang langsung di atas aplikasi lama (tanpa uninstall), sehingga seluruh data simulasi, berkas nasabah, dan tanda tangan tetap aman.",
+                    text = "Pembaruan dikirim langsung oleh admin dan dipasang di atas aplikasi lama (tanpa uninstall) selama ID paket & kunci tanda tangan sama, sehingga seluruh data tetap aman.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                 )
+            }
+
+            // Installed package & signing key fingerprint for verifying seamless in-place updates
+            Surface(
+                shape = RoundedCornerShape(12.dp),
+                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Column(
+                        modifier = Modifier.weight(1f),
+                        verticalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        Text(
+                            text = "ID Paket: ${appIdentity.applicationId}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMono,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = "Kunci SHA-256: ${appIdentity.signingSha256Short}",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontFamily = JetBrainsMono,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                    }
+                    IconButton(
+                        onClick = onCopyFingerprint,
+                        modifier = Modifier.testTag("copy_signing_fingerprint_button")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.ContentCopy,
+                            contentDescription = "Salin sidik kunci SHA-256",
+                            modifier = Modifier.size(18.dp),
+                            tint = MaterialTheme.colorScheme.primary
+                        )
+                    }
+                }
             }
 
             when (updateState) {
@@ -652,6 +905,31 @@ private fun AppUpdateCard(
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer
                             )
+                            if (updateState.isSignatureMismatch) {
+                                Surface(
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = MaterialTheme.colorScheme.errorContainer,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(8.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.WarningAmber,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.onErrorContainer,
+                                            modifier = Modifier.size(18.dp)
+                                        )
+                                        Text(
+                                            text = "Kunci tanda tangan APK berbeda dengan aplikasi terpasang. Cadangkan data terlebih dahulu sebelum memperbarui.",
+                                            style = MaterialTheme.typography.bodySmall,
+                                            color = MaterialTheme.colorScheme.onErrorContainer
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -664,43 +942,40 @@ private fun AppUpdateCard(
                 }
             }
 
-            Row(
+            Column(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 OutlinedButton(
                     onClick = onCheckUpdate,
                     enabled = updateState !is AppUpdateCheckState.Checking,
                     shape = RoundedCornerShape(12.dp),
                     modifier = Modifier
-                        .weight(1f)
+                        .fillMaxWidth()
                         .height(48.dp)
                         .testTag("check_update_button")
                 ) {
-                    Text("Cek Pembaruan", maxLines = 1)
+                    Text("Cek Update", maxLines = 1)
                 }
                 if (updateState is AppUpdateCheckState.UpdateAvailable) {
                     Button(
-                        onClick = { onDownloadApk(updateState.remote.downloadUrl) },
+                        onClick = { onRequestUpdateWhatsApp(updateState.remote) },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
-                            .weight(1f)
+                            .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("download_update_apk_button")
+                            .testTag("request_update_whatsapp_button")
                     ) {
-                        Text("Unduh & Update", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Icon(
+                            imageVector = Icons.Rounded.Chat,
+                            contentDescription = null,
+                            modifier = Modifier.size(18.dp)
+                        )
+                        Spacer(Modifier.width(8.dp))
+                        Text("Minta Update via WhatsApp", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
-            }
-
-            TextButton(
-                onClick = onOpenReleases,
-                modifier = Modifier
-                    .align(Alignment.End)
-                    .testTag("open_github_releases_button")
-            ) {
-                Text("Buka Halaman Rilis GitHub")
             }
         }
     }

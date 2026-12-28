@@ -130,7 +130,7 @@ class KopnusViewModel(
 
     fun startNewApplicationWithPrefill(prefill: Map<String, String>) {
         val defaults = branchDefaults.value
-        val merged = FormKeys.defaultPayload(defaults) + prefill.filterValues { it.isNotBlank() }
+        val merged = FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + prefill.filterValues { it.isNotBlank() })
         val forms = FormKeys.defaultSelectedForms(merged).toMutableSet()
         if (merged[FormKeys.JENIS_PINJAMAN] == "TAKE_OVER") {
             forms.add(KopnusFormType.DANTAL_ANGGOTA.code)
@@ -149,7 +149,7 @@ class KopnusViewModel(
 
     fun openApplication(doc: LoanApplicationDoc) {
         val defaults = branchDefaults.value
-        val mergedPayload = FormKeys.defaultPayload(defaults) + doc.payload
+        val mergedPayload = FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + doc.payload)
         val forms = if (doc.selectedForms.isEmpty()) {
             FormKeys.defaultSelectedForms(mergedPayload).toSet()
         } else {
@@ -168,7 +168,7 @@ class KopnusViewModel(
 
     fun updateField(key: String, value: String) {
         _editor.update { st ->
-            val newPayload = st.payload.toMutableMap().apply { put(key, value) }
+            val newPayload = FormKeys.applyRelationalSync(st.payload, key, value)
             // Smart auto-selection when key triggers change
             val newForms = st.selectedForms.toMutableSet()
             if (key == FormKeys.JENIS_PINJAMAN) {
@@ -180,31 +180,7 @@ class KopnusViewModel(
                     newForms.remove(KopnusFormType.SPM_DANTAL.code)
                 }
             }
-            if (key == FormKeys.KATEGORI_PENSIUNAN) {
-                if (value == FormKeys.KATEGORI_ASABRI) {
-                    newPayload[FormKeys.MITRA_BAYAR] = "ASABRI"
-                } else {
-                    newPayload[FormKeys.MITRA_BAYAR] = "TASPEN"
-                }
-                if (newPayload[FormKeys.PEKERJAAN].isNullOrBlank()) {
-                    newPayload[FormKeys.PEKERJAAN] = "Pensiunan"
-                }
-                syncMutasiSelection(newPayload, newForms)
-            }
-            if (key == FormKeys.MITRA_BAYAR) {
-                if (value.uppercase().contains("ASABRI")) {
-                    newPayload[FormKeys.KATEGORI_PENSIUNAN] = FormKeys.KATEGORI_ASABRI
-                } else if (value.uppercase().contains("TASPEN")) {
-                    newPayload[FormKeys.KATEGORI_PENSIUNAN] = FormKeys.KATEGORI_PNS_TASPEN
-                }
-                syncMutasiSelection(newPayload, newForms)
-            }
-            if (key == FormKeys.GAJI_DI_KANTOR_POS) {
-                if (value == "true") {
-                    newPayload[FormKeys.KANTOR_BAYAR_MANFAAT] = "PT POS INDONESIA"
-                } else if (newPayload[FormKeys.KANTOR_BAYAR_MANFAAT].orEmpty().equals("PT POS INDONESIA", true)) {
-                    newPayload[FormKeys.KANTOR_BAYAR_MANFAAT] = ""
-                }
+            if (key == FormKeys.KATEGORI_PENSIUNAN || key == FormKeys.MITRA_BAYAR || key == FormKeys.GAJI_DI_KANTOR_POS) {
                 syncMutasiSelection(newPayload, newForms)
             }
             if (key == FormKeys.ADA_TBO) {
@@ -622,4 +598,10 @@ class KopnusViewModel(
                 }
         }
     }
+
+    fun getCurrentApplications(): List<LoanApplicationDoc> =
+        (appsState.value as? AppsUiState.Success)?.items.orEmpty()
+
+    suspend fun importApplicationsRawJson(rawJson: String): Result<Int> =
+        repository.importApplicationsFromJson(rawJson).map { it.size }
 }

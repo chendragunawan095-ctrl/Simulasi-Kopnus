@@ -16,6 +16,8 @@ import android.print.PrintDocumentAdapter
 import android.print.PrintDocumentInfo
 import android.print.PrintManager
 import androidx.core.content.FileProvider
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
@@ -38,6 +40,116 @@ object PdfPrintHelper {
         }
     } catch (_: Exception) {
         false
+    }
+
+    fun hasMixedOrientations(pdfFile: File): Boolean = try {
+        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer ->
+                var hasPortrait = false
+                var hasLandscape = false
+                for (i in 0 until renderer.pageCount) {
+                    renderer.openPage(i).use { page ->
+                        if (page.width > page.height) hasLandscape = true else hasPortrait = true
+                    }
+                    if (hasPortrait && hasLandscape) return true
+                }
+                false
+            }
+        }
+    } catch (_: Exception) {
+        false
+    }
+
+    private fun getPdfPageCount(pdfFile: File): Int = try {
+        ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+            PdfRenderer(pfd).use { renderer -> renderer.pageCount }
+        }
+    } catch (_: Exception) {
+        PrintDocumentInfo.PAGE_COUNT_UNKNOWN
+    }
+
+    /**
+     * Android PrintManager only accepts one MediaSize orientation per print job.
+     * For mixed-orientation packets (portrait forms + landscape TTU), rotate landscape pages
+     * onto full-bleed portrait A4 (header at left binding edge) so TTU prints 100% full A4
+     * instead of shrinking into the top half of a portrait sheet.
+     */
+    suspend fun preparePrintPdf(
+        context: Context,
+        sourcePdf: File,
+        forceLandscape: Boolean
+    ): File = withContext(Dispatchers.IO) {
+        if (forceLandscape || isPdfAllLandscape(sourcePdf) || !hasMixedOrientations(sourcePdf)) {
+            return@withContext sourcePdf
+        }
+        val outDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+        val outFile = File(outDir, "${sourcePdf.nameWithoutExtension}_print_a4.pdf")
+        try {
+            val doc = PdfDocument()
+            try {
+                ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                    PdfRenderer(pfd).use { renderer ->
+                        val pageW = 595
+                        val pageH = 842
+                        val maxDim = 2400f
+                        for (i in 0 until renderer.pageCount) {
+                            renderer.openPage(i).use { src ->
+                                val isLand = src.width > src.height
+                                val scale = minOf(
+                                    maxDim / src.width.toFloat(),
+                                    maxDim / src.height.toFloat()
+                                ).coerceAtLeast(1.5f)
+                                val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
+                                val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
+                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                try {
+                                    bmp.eraseColor(Color.WHITE)
+                                    src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                    val info = PdfDocument.PageInfo.Builder(pageW, pageH, i + 1).create()
+                                    val page = doc.startPage(info)
+                                    val canvas = page.canvas
+                                    canvas.drawColor(Color.WHITE)
+                                    if (isLand) {
+                                        val fit = minOf(
+                                            pageH.toFloat() / src.width.toFloat(),
+                                            pageW.toFloat() / src.height.toFloat()
+                                        )
+                                        val dw = src.width * fit
+                                        val dh = src.height * fit
+                                        val left = (pageH - dw) / 2f
+                                        val top = (pageW - dh) / 2f
+                                        canvas.save()
+                                        canvas.translate(0f, pageH.toFloat())
+                                        canvas.rotate(-90f)
+                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                        canvas.restore()
+                                    } else {
+                                        val fit = minOf(
+                                            pageW.toFloat() / src.width.toFloat(),
+                                            pageH.toFloat() / src.height.toFloat()
+                                        )
+                                        val dw = src.width * fit
+                                        val dh = src.height * fit
+                                        val left = (pageW - dw) / 2f
+                                        val top = (pageH - dh) / 2f
+                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                    }
+                                    doc.finishPage(page)
+                                } finally {
+                                    bmp.recycle()
+                                }
+                            }
+                        }
+                    }
+                }
+                FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+                outFile
+            } finally {
+                doc.close()
+            }
+        } catch (_: Exception) {
+            sourcePdf
+        }
     }
 
     fun extractSinglePagePdf(
@@ -96,6 +208,7 @@ object PdfPrintHelper {
     ) {
         val printManager = context.getSystemService(Context.PRINT_SERVICE) as? PrintManager ?: return
         val useLandscape = forceLandscape || isPdfAllLandscape(pdfFile)
+        val pageCount = getPdfPageCount(pdfFile)
         val adapter = object : PrintDocumentAdapter() {
             override fun onLayout(
                 oldAttributes: PrintAttributes?,
@@ -110,7 +223,7 @@ object PdfPrintHelper {
                 }
                 val info = PrintDocumentInfo.Builder(jobName)
                     .setContentType(PrintDocumentInfo.CONTENT_TYPE_DOCUMENT)
-                    .setPageCount(PrintDocumentInfo.PAGE_COUNT_UNKNOWN)
+                    .setPageCount(pageCount)
                     .build()
                 callback.onLayoutFinished(info, true)
             }

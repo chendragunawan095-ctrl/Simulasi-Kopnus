@@ -93,6 +93,30 @@ import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.ReportScreen
 import com.example.ui.screens.SettingsScreen
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.layout.size
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.FileDownload
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material.icons.rounded.WarningAmber
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Badge
+import androidx.compose.material3.BadgedBox
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.TextButton
+import com.example.domain.ApkDownloadState
+import com.example.domain.AppUpdateCheckState
+import com.example.domain.AppUpdateChecker
+import com.example.domain.AppUpdateInstaller
+import com.example.domain.RemoteAppVersion
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
@@ -104,6 +128,9 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+
+        // Immediately purge any completed or stale temporary APKs in private cache.
+        AppUpdateInstaller.cleanupCompletedOrStaleApks(applicationContext)
 
         val db = AppDatabase.getInstance(applicationContext)
         val loanRepo = LoanRepository(db.simulationDao(), db.insuranceRateDao())
@@ -147,10 +174,105 @@ private fun KopnusposApp(
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
     val savedFormCount = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items?.size ?: 0
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
+    val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
+    var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+    var downloadState by remember { mutableStateOf<ApkDownloadState>(ApkDownloadState.Idle) }
+    var downloadJob by remember { mutableStateOf<Job?>(null) }
+    var hasAutoCheckedUpdate by remember { mutableStateOf(false) }
+    var showUpdateDialog by remember { mutableStateOf(false) }
+
+    val unknownSourcesLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        val ready = downloadState as? ApkDownloadState.ReadyToInstall
+        if (ready != null && AppUpdateInstaller.canRequestPackageInstalls(context)) {
+            AppUpdateInstaller.launchApkInstaller(context, ready.apkFile)
+        }
+    }
+
+    fun startInAppDownload(remote: RemoteAppVersion) {
+        if (downloadState is ApkDownloadState.Downloading) return
+        downloadJob?.cancel()
+        downloadState = ApkDownloadState.Downloading(progress = 0f, downloadedBytes = 0L, totalBytes = -1L)
+        downloadJob = coroutineScope.launch {
+            try {
+                val result = AppUpdateInstaller.downloadApkInApp(context, remote) { progress ->
+                    downloadState = progress
+                }
+                result.onSuccess { apkFile ->
+                    downloadState = ApkDownloadState.ReadyToInstall(
+                        remote = remote,
+                        apkFile = apkFile,
+                        sizeBytes = apkFile.length()
+                    )
+                    if (AppUpdateInstaller.canRequestPackageInstalls(context)) {
+                        AppUpdateInstaller.launchApkInstaller(context, apkFile)
+                    }
+                }.onFailure { err ->
+                    downloadState = ApkDownloadState.Failed(
+                        err.localizedMessage ?: "Gagal mengunduh file APK."
+                    )
+                }
+            } catch (_: CancellationException) {
+                downloadState = ApkDownloadState.Idle
+            } finally {
+                downloadJob = null
+            }
+        }
+    }
+
+    fun cancelInAppDownload() {
+        downloadJob?.cancel()
+        downloadJob = null
+        AppUpdateInstaller.cleanupDownloadedApks(context)
+        downloadState = ApkDownloadState.Idle
+    }
+
+    fun installReadyApk(ready: ApkDownloadState.ReadyToInstall) {
+        if (!ready.apkFile.exists()) {
+            startInAppDownload(ready.remote)
+            return
+        }
+        if (AppUpdateInstaller.canRequestPackageInstalls(context)) {
+            AppUpdateInstaller.launchApkInstaller(context, ready.apkFile)
+        } else {
+            unknownSourcesLauncher.launch(AppUpdateInstaller.createUnknownSourcesIntent(context))
+        }
+    }
+
+    fun cleanupTempApk() {
+        AppUpdateInstaller.cleanupDownloadedApks(context)
+        downloadState = ApkDownloadState.Idle
+        coroutineScope.launch {
+            snackbarHostState.showSnackbar("File APK sementara telah dihapus.")
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        if (AppUpdateInstaller.consumeCleanedNotice(context)) {
+            snackbarHostState.showSnackbar("Update selesai! File APK sementara sudah dihapus otomatis.")
+        }
+    }
 
     LaunchedEffect(viewModel) {
         viewModel.snackbar.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(uiState.isUnlocked) {
+        if (uiState.isUnlocked && !hasAutoCheckedUpdate) {
+            hasAutoCheckedUpdate = true
+            val result = AppUpdateChecker.checkForUpdate(appIdentity.signingSha256)
+            if (result !is AppUpdateCheckState.Error) {
+                updateState = result
+                AppUpdateChecker.markCheckedNow(context)
+                if (result is AppUpdateCheckState.UpdateAvailable &&
+                    AppUpdateChecker.shouldShowAutoDialog(context, result.remote.versionCode)
+                ) {
+                    showUpdateDialog = true
+                }
+            }
         }
     }
 
@@ -236,14 +358,24 @@ private fun KopnusposApp(
                         ) {
                             AppTab.entries.forEach { tab ->
                                 val selected = tab == uiState.activeTab
+                                val showBadge = tab == AppTab.SETTINGS &&
+                                    updateState is AppUpdateCheckState.UpdateAvailable
                                 NavigationBarItem(
                                     selected = selected,
                                     onClick = { viewModel.selectTab(tab) },
                                     icon = {
-                                        Icon(
-                                            imageVector = tabIcon(tab, selected),
-                                            contentDescription = tab.label
-                                        )
+                                        BadgedBox(
+                                            badge = {
+                                                if (showBadge) {
+                                                    Badge(containerColor = KopOrange)
+                                                }
+                                            }
+                                        ) {
+                                            Icon(
+                                                imageVector = tabIcon(tab, selected),
+                                                contentDescription = if (showBadge) "${tab.label} (pembaruan tersedia)" else tab.label
+                                            )
+                                        }
                                     },
                                     label = {
                                         Text(
@@ -280,14 +412,24 @@ private fun KopnusposApp(
                         Spacer(Modifier.height(12.dp))
                         AppTab.entries.forEach { tab ->
                             val selected = tab == uiState.activeTab
+                            val showBadge = tab == AppTab.SETTINGS &&
+                                updateState is AppUpdateCheckState.UpdateAvailable
                             NavigationRailItem(
                                 selected = selected,
                                 onClick = { viewModel.selectTab(tab) },
                                 icon = {
-                                    Icon(
-                                        imageVector = tabIcon(tab, selected),
-                                        contentDescription = tab.label
-                                    )
+                                    BadgedBox(
+                                        badge = {
+                                            if (showBadge) {
+                                                Badge(containerColor = KopOrange)
+                                            }
+                                        }
+                                    ) {
+                                        Icon(
+                                            imageVector = tabIcon(tab, selected),
+                                            contentDescription = if (showBadge) "${tab.label} (pembaruan tersedia)" else tab.label
+                                        )
+                                    }
                                 },
                                 label = {
                                     Text(
@@ -387,7 +529,14 @@ private fun KopnusposApp(
                                 viewModel.importBackupFromUri(context, uri) { rawJson ->
                                     formVm.importApplicationsRawJson(rawJson)
                                 }
-                            }
+                            },
+                            sharedUpdateState = updateState,
+                            onSharedUpdateStateChange = { updateState = it },
+                            sharedDownloadState = downloadState,
+                            onStartInAppDownload = ::startInAppDownload,
+                            onCancelInAppDownload = ::cancelInAppDownload,
+                            onInstallReadyApk = ::installReadyApk,
+                            onCleanupTempApk = ::cleanupTempApk
                         )
                     }
                 }
@@ -460,6 +609,199 @@ private fun KopnusposApp(
                 viewModel.scanKtpFromUri(uri, null, null)
             },
             onClose = viewModel::closeKtpCamera
+        )
+    }
+
+    val availableUpdate = updateState as? AppUpdateCheckState.UpdateAvailable
+    if (showUpdateDialog && availableUpdate != null) {
+        val remote = availableUpdate.remote
+        val dl = downloadState
+        val isDownloading = dl is ApkDownloadState.Downloading
+        val canInstallNow = AppUpdateInstaller.canRequestPackageInstalls(context)
+        AlertDialog(
+            onDismissRequest = {
+                if (!isDownloading) {
+                    AppUpdateChecker.dismissVersionCode(context, remote.versionCode)
+                    showUpdateDialog = false
+                }
+            },
+            icon = {
+                Icon(
+                    imageVector = if (dl is ApkDownloadState.ReadyToInstall) {
+                        Icons.Rounded.InstallMobile
+                    } else {
+                        Icons.Rounded.SystemUpdate
+                    },
+                    contentDescription = null,
+                    tint = KopOrange,
+                    modifier = Modifier.size(32.dp)
+                )
+            },
+            title = {
+                Text(
+                    text = "Pembaruan Tersedia (v${remote.versionName})",
+                    fontWeight = FontWeight.Bold
+                )
+            },
+            text = {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Text(
+                        text = "Terpasang: v${appIdentity.versionName} (Build ${appIdentity.versionCode})\nTerbaru: v${remote.versionName} (Build ${remote.versionCode})",
+                        style = MaterialTheme.typography.labelLarge
+                    )
+                    Text(
+                        text = remote.notes,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                    Text(
+                        text = "APK diunduh privat di dalam aplikasi dan terhapus otomatis setelah instalasi selesai.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    if (availableUpdate.isSignatureMismatch) {
+                        Surface(
+                            shape = RoundedCornerShape(10.dp),
+                            color = MaterialTheme.colorScheme.errorContainer,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier.padding(10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.WarningAmber,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onErrorContainer,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Text(
+                                    text = "Sidik kunci APK berbeda. Cadangkan data terlebih dahulu sebelum memperbarui.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
+                        }
+                    }
+                    when (dl) {
+                        is ApkDownloadState.Downloading -> {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                if (dl.progress != null) {
+                                    LinearProgressIndicator(
+                                        progress = { dl.progress },
+                                        color = KopOrange,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                } else {
+                                    LinearProgressIndicator(
+                                        color = KopOrange,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                                val pctText = dl.progress?.let { "${(it * 100).toInt()}% • " }.orEmpty()
+                                val sizeText = if (dl.totalBytes > 0L) {
+                                    "${AppUpdateInstaller.formatMegabytes(dl.downloadedBytes)} / ${AppUpdateInstaller.formatMegabytes(dl.totalBytes)}"
+                                } else {
+                                    AppUpdateInstaller.formatMegabytes(dl.downloadedBytes)
+                                }
+                                Text(
+                                    text = "Mengunduh… $pctText$sizeText",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        is ApkDownloadState.ReadyToInstall -> {
+                            Surface(
+                                shape = RoundedCornerShape(10.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (canInstallNow) {
+                                        "APK siap dipasang (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). File akan terhapus otomatis setelah update selesai."
+                                    } else {
+                                        "APK siap (${AppUpdateInstaller.formatMegabytes(dl.sizeBytes)}). Aktifkan izin pemasangan aplikasi sekali saja untuk langsung memperbarui."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                        }
+                        is ApkDownloadState.Failed -> {
+                            Text(
+                                text = dl.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                        }
+                        ApkDownloadState.Idle -> Unit
+                    }
+                }
+            },
+            confirmButton = {
+                when (dl) {
+                    is ApkDownloadState.Downloading -> {
+                        OutlinedButton(
+                            onClick = ::cancelInAppDownload,
+                            modifier = Modifier.testTag("update_dialog_cancel_download_button")
+                        ) {
+                            Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text("Batalkan")
+                        }
+                    }
+                    is ApkDownloadState.ReadyToInstall -> {
+                        Button(
+                            onClick = { installReadyApk(dl) },
+                            colors = ButtonDefaults.buttonColors(containerColor = KopOrange, contentColor = Color.White),
+                            modifier = Modifier.testTag("update_dialog_install_button")
+                        ) {
+                            Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (canInstallNow) "Pasang Update" else "Izinkan & Pasang")
+                        }
+                    }
+                    else -> {
+                        Button(
+                            onClick = { startInAppDownload(remote) },
+                            colors = ButtonDefaults.buttonColors(containerColor = KopOrange, contentColor = Color.White),
+                            modifier = Modifier.testTag("update_dialog_download_button")
+                        ) {
+                            Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                            Spacer(Modifier.width(6.dp))
+                            Text(if (dl is ApkDownloadState.Failed) "Coba Lagi" else "Unduh & Update")
+                        }
+                    }
+                }
+            },
+            dismissButton = {
+                if (dl is ApkDownloadState.ReadyToInstall) {
+                    TextButton(
+                        onClick = {
+                            cleanupTempApk()
+                            showUpdateDialog = false
+                        },
+                        modifier = Modifier.testTag("update_dialog_delete_temp_button")
+                    ) {
+                        Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Hapus File")
+                    }
+                } else if (!isDownloading) {
+                    TextButton(
+                        onClick = {
+                            AppUpdateChecker.dismissVersionCode(context, remote.versionCode)
+                            showUpdateDialog = false
+                        },
+                        modifier = Modifier.testTag("update_dialog_later_button")
+                    ) {
+                        Text("Nanti")
+                    }
+                }
+            }
         )
     }
 }

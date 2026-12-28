@@ -34,7 +34,9 @@ data class RemoteAppVersion(
     val versionCode: Int,
     val versionName: String,
     val notes: String,
-    val signingSha256: String = ""
+    val signingSha256: String = "",
+    val downloadUrl: String = AppUpdateChecker.DEFAULT_APK_DOWNLOAD_URL,
+    val releasePageUrl: String = AppUpdateChecker.DEFAULT_RELEASES_URL
 )
 
 sealed interface AppUpdateCheckState {
@@ -47,8 +49,15 @@ sealed interface AppUpdateCheckState {
 
 object AppUpdateChecker {
     const val ADMIN_WHATSAPP_NUMBER = "6285373185264"
+    const val DEFAULT_RELEASES_URL =
+        "https://github.com/chendragunawan095-ctrl/Simulasi-Kopnus/releases/latest"
+    const val DEFAULT_APK_DOWNLOAD_URL =
+        "https://github.com/chendragunawan095-ctrl/Simulasi-Kopnus/releases/latest/download/Kopnus-Credit-Assistant.apk"
     private const val VERSION_JSON_URL =
         "https://github.com/chendragunawan095-ctrl/Simulasi-Kopnus/releases/latest/download/version.json"
+    private const val PREFS_NAME = "kopnus_update_prefs"
+    private const val KEY_DISMISSED_VERSION = "dismissed_version_code"
+    private const val KEY_LAST_CHECKED_AT = "last_checked_at"
 
     fun currentVersionLabel(): String =
         "v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})"
@@ -115,6 +124,7 @@ object AppUpdateChecker {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/json")
                     setRequestProperty("Cache-Control", "no-cache")
+                    setRequestProperty("User-Agent", "KopnusCreditAssistant/${BuildConfig.VERSION_NAME} (Android)")
                 }
 
                 val statusCode = connection.responseCode
@@ -153,14 +163,28 @@ object AppUpdateChecker {
                 }
 
                 val remoteSha = json.optString("signingSha256", "").trim()
+                val rawDownloadUrl = json.optString("downloadUrl", "").trim()
+                val rawReleasePageUrl = json.optString("releasePageUrl", "").trim()
+                val safeDownloadUrl = if (rawDownloadUrl.startsWith("https://", ignoreCase = true)) {
+                    rawDownloadUrl
+                } else {
+                    DEFAULT_APK_DOWNLOAD_URL
+                }
+                val safeReleasePageUrl = if (rawReleasePageUrl.startsWith("https://", ignoreCase = true)) {
+                    rawReleasePageUrl
+                } else {
+                    DEFAULT_RELEASES_URL
+                }
                 val remote = RemoteAppVersion(
                     versionCode = remoteCode,
                     versionName = remoteName,
                     notes = json.optString(
                         "notes",
-                        "Pembaruan tersedia. Hubungi admin untuk mendapatkan file update terbaru agar bisa dipasang langsung tanpa menghapus data."
+                        "Pembaruan tersedia di GitHub Releases. Unduh dan pasang langsung menimpa versi lama tanpa uninstall agar seluruh data tetap aman."
                     ),
-                    signingSha256 = remoteSha
+                    signingSha256 = remoteSha,
+                    downloadUrl = safeDownloadUrl,
+                    releasePageUrl = safeReleasePageUrl
                 )
 
                 if (remote.versionCode > BuildConfig.VERSION_CODE) {
@@ -220,4 +244,50 @@ object AppUpdateChecker {
             ).show()
         }
     }
+
+    fun openUpdateDownload(context: Context, remote: RemoteAppVersion) {
+        val targetUrl = when {
+            remote.downloadUrl.startsWith("https://", ignoreCase = true) -> remote.downloadUrl
+            remote.releasePageUrl.startsWith("https://", ignoreCase = true) -> remote.releasePageUrl
+            else -> DEFAULT_RELEASES_URL
+        }
+        val intent = Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)).apply {
+            addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        }
+        try {
+            context.startActivity(intent)
+        } catch (_: ActivityNotFoundException) {
+            Toast.makeText(
+                context,
+                "Browser tidak ditemukan untuk mengunduh pembaruan.",
+                Toast.LENGTH_SHORT
+            ).show()
+        }
+    }
+
+    fun getDismissedVersionCode(context: Context): Int =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getInt(KEY_DISMISSED_VERSION, 0)
+
+    fun dismissVersionCode(context: Context, versionCode: Int) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putInt(KEY_DISMISSED_VERSION, versionCode)
+            .apply()
+    }
+
+    fun getLastCheckedAt(context: Context): Long =
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .getLong(KEY_LAST_CHECKED_AT, 0L)
+
+    fun markCheckedNow(context: Context) {
+        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putLong(KEY_LAST_CHECKED_AT, System.currentTimeMillis())
+            .apply()
+    }
+
+    fun shouldShowAutoDialog(context: Context, remoteVersionCode: Int): Boolean =
+        remoteVersionCode > BuildConfig.VERSION_CODE &&
+            remoteVersionCode != getDismissedVersionCode(context)
 }

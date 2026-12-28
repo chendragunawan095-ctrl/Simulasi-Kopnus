@@ -152,6 +152,81 @@ object PdfPrintHelper {
         }
     }
 
+    fun sanitizePdfName(raw: String, fallback: String = "SURAT_KOPNUS"): String =
+        raw.trim()
+            .replace(Regex("[^a-zA-Z0-9_\\-]"), "_")
+            .replace(Regex("_+"), "_")
+            .trim('_')
+            .take(56)
+            .ifBlank { fallback }
+
+    suspend fun extractFormPdf(
+        context: Context,
+        sourcePdf: File,
+        pageIndices: List<Int>,
+        outFileName: String
+    ): File? = withContext(Dispatchers.IO) {
+        if (pageIndices.isEmpty()) return@withContext null
+        try {
+            val outDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
+            val safeName = sanitizePdfName(outFileName, "SURAT_KOPNUS")
+            val outFile = File(outDir, "${safeName}.pdf")
+            var writtenPages = 0
+            ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
+                PdfRenderer(pfd).use { renderer ->
+                    val validIndices = pageIndices.filter { it in 0 until renderer.pageCount }
+                    if (validIndices.isEmpty()) return@withContext null
+                    val doc = PdfDocument()
+                    try {
+                        validIndices.forEachIndexed { outIdx, srcIdx ->
+                            renderer.openPage(srcIdx).use { src ->
+                                val isLand = src.width > src.height
+                                val pageW = if (isLand) 842 else 595
+                                val pageH = if (isLand) 595 else 842
+                                val maxDim = 2400f
+                                val scale = minOf(
+                                    maxDim / src.width.toFloat(),
+                                    maxDim / src.height.toFloat()
+                                ).coerceAtLeast(1.5f)
+                                val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
+                                val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
+                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                try {
+                                    bmp.eraseColor(Color.WHITE)
+                                    src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                                    val info = PdfDocument.PageInfo.Builder(pageW, pageH, outIdx + 1).create()
+                                    val page = doc.startPage(info)
+                                    page.canvas.drawColor(Color.WHITE)
+                                    val fit = minOf(
+                                        pageW.toFloat() / src.width.toFloat(),
+                                        pageH.toFloat() / src.height.toFloat()
+                                    )
+                                    val dw = src.width * fit
+                                    val dh = src.height * fit
+                                    val left = (pageW - dw) / 2f
+                                    val top = (pageH - dh) / 2f
+                                    page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                    doc.finishPage(page)
+                                    writtenPages++
+                                } finally {
+                                    bmp.recycle()
+                                }
+                            }
+                        }
+                        if (writtenPages > 0) {
+                            FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
+                        }
+                    } finally {
+                        doc.close()
+                    }
+                }
+            }
+            if (writtenPages > 0) outFile else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     fun extractSinglePagePdf(
         context: Context,
         sourcePdf: File,
@@ -159,7 +234,7 @@ object PdfPrintHelper {
         outFileName: String
     ): File? = try {
         val outDir = File(context.cacheDir, "pdfs").apply { mkdirs() }
-        val safeName = outFileName.replace(Regex("[^a-zA-Z0-9_\\-]"), "_").take(48).ifBlank { "TTU_LANDSCAPE" }
+        val safeName = sanitizePdfName(outFileName, "TTU_LANDSCAPE")
         val outFile = File(outDir, "${safeName}.pdf")
         ParcelFileDescriptor.open(sourcePdf, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
             PdfRenderer(pfd).use { renderer ->

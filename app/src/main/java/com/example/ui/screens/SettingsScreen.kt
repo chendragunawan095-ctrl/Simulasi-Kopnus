@@ -74,9 +74,15 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
+import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material3.LinearProgressIndicator
 import com.example.domain.AoProfile
+import com.example.domain.ApkDownloadState
 import com.example.domain.AppUpdateCheckState
 import com.example.domain.AppUpdateChecker
+import com.example.domain.AppUpdateInstaller
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
 import com.example.domain.InstalledAppIdentity
 import com.example.domain.LoanCalculator
@@ -105,6 +111,13 @@ fun SettingsScreen(
     onExportFullBackupToUri: (Uri) -> Unit = {},
     onShareFullBackup: (String) -> Unit = {},
     onImportBackupFromUri: (Uri) -> Unit = {},
+    sharedUpdateState: AppUpdateCheckState? = null,
+    onSharedUpdateStateChange: ((AppUpdateCheckState) -> Unit)? = null,
+    sharedDownloadState: ApkDownloadState = ApkDownloadState.Idle,
+    onStartInAppDownload: ((RemoteAppVersion) -> Unit)? = null,
+    onCancelInAppDownload: (() -> Unit)? = null,
+    onInstallReadyApk: ((ApkDownloadState.ReadyToInstall) -> Unit)? = null,
+    onCleanupTempApk: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -113,7 +126,9 @@ fun SettingsScreen(
     var phoneInput by remember(aoProfile.phone) { mutableStateOf(aoProfile.phone) }
     var showAdminDialog by remember { mutableStateOf(false) }
     var showFullBackupDialog by remember { mutableStateOf(false) }
-    var updateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+    var localUpdateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
+    val updateState = sharedUpdateState ?: localUpdateState
+    val setUpdateState: (AppUpdateCheckState) -> Unit = onSharedUpdateStateChange ?: { localUpdateState = it }
     val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
 
     val fullBackupFileName = remember(savedSimCount, savedFormCount) {
@@ -433,11 +448,16 @@ fun SettingsScreen(
                 AppUpdateCard(
                     appIdentity = appIdentity,
                     updateState = updateState,
+                    downloadState = sharedDownloadState,
                     onCheckUpdate = {
                         if (updateState !is AppUpdateCheckState.Checking) {
                             scope.launch {
-                                updateState = AppUpdateCheckState.Checking
-                                updateState = AppUpdateChecker.checkForUpdate(appIdentity.signingSha256)
+                                setUpdateState(AppUpdateCheckState.Checking)
+                                val result = AppUpdateChecker.checkForUpdate(appIdentity.signingSha256)
+                                if (result !is AppUpdateCheckState.Error) {
+                                    AppUpdateChecker.markCheckedNow(context)
+                                }
+                                setUpdateState(result)
                             }
                         }
                     },
@@ -448,6 +468,16 @@ fun SettingsScreen(
                         )
                         Toast.makeText(context, "Sidik kunci SHA-256 disalin.", Toast.LENGTH_SHORT).show()
                     },
+                    onStartDownload = { remote ->
+                        if (onStartInAppDownload != null) {
+                            onStartInAppDownload(remote)
+                        } else {
+                            AppUpdateChecker.openUpdateDownload(context = context, remote = remote)
+                        }
+                    },
+                    onCancelDownload = { onCancelInAppDownload?.invoke() },
+                    onInstallReady = { ready -> onInstallReadyApk?.invoke(ready) },
+                    onCleanupTemp = { onCleanupTempApk?.invoke() },
                     onRequestUpdateWhatsApp = { remote ->
                         AppUpdateChecker.requestUpdateViaWhatsApp(
                             context = context,
@@ -735,10 +765,16 @@ private fun BackupRestoreCard(
 private fun AppUpdateCard(
     appIdentity: InstalledAppIdentity,
     updateState: AppUpdateCheckState,
+    downloadState: ApkDownloadState,
     onCheckUpdate: () -> Unit,
     onCopyFingerprint: () -> Unit,
+    onStartDownload: (RemoteAppVersion) -> Unit,
+    onCancelDownload: () -> Unit,
+    onInstallReady: (ApkDownloadState.ReadyToInstall) -> Unit,
+    onCleanupTemp: () -> Unit,
     onRequestUpdateWhatsApp: (RemoteAppVersion) -> Unit
 ) {
+    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -789,7 +825,7 @@ private fun AppUpdateCard(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
-                    text = "Pembaruan dikirim langsung oleh admin dan dipasang di atas aplikasi lama (tanpa uninstall) selama ID paket & kunci tanda tangan sama, sehingga seluruh data tetap aman.",
+                    text = "Update diunduh langsung ke ruang privat di dalam aplikasi (tidak masuk folder Download) dan otomatis terhapus setelah instalasi selesai. Data nasabah tetap aman selama ID paket & kunci tanda tangan sama.",
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
                     modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
@@ -958,9 +994,145 @@ private fun AppUpdateCard(
                     Text("Cek Update", maxLines = 1)
                 }
                 if (updateState is AppUpdateCheckState.UpdateAvailable) {
-                    Button(
+                    val canInstallNow = AppUpdateInstaller.canRequestPackageInstalls(context)
+                    when (downloadState) {
+                        is ApkDownloadState.Downloading -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(12.dp),
+                                    verticalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (downloadState.progress != null) {
+                                        LinearProgressIndicator(
+                                            progress = { downloadState.progress },
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    } else {
+                                        LinearProgressIndicator(
+                                            color = MaterialTheme.colorScheme.secondary,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    }
+                                    val pctText = downloadState.progress?.let { "${(it * 100).toInt()}% • " }.orEmpty()
+                                    val sizeText = if (downloadState.totalBytes > 0L) {
+                                        "${AppUpdateInstaller.formatMegabytes(downloadState.downloadedBytes)} / ${AppUpdateInstaller.formatMegabytes(downloadState.totalBytes)}"
+                                    } else {
+                                        AppUpdateInstaller.formatMegabytes(downloadState.downloadedBytes)
+                                    }
+                                    Text(
+                                        text = "Mengunduh di dalam aplikasi… $pctText$sizeText",
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    OutlinedButton(
+                                        onClick = onCancelDownload,
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .height(48.dp)
+                                            .testTag("cancel_in_app_download_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(8.dp))
+                                        Text("Batalkan Unduhan", maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                        is ApkDownloadState.ReadyToInstall -> {
+                            Surface(
+                                shape = RoundedCornerShape(12.dp),
+                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (canInstallNow) {
+                                        "APK siap dipasang (${AppUpdateInstaller.formatMegabytes(downloadState.sizeBytes)}). File akan terhapus otomatis setelah update selesai."
+                                    } else {
+                                        "APK siap (${AppUpdateInstaller.formatMegabytes(downloadState.sizeBytes)}). Aktifkan izin pemasangan sekali saja agar aplikasi bisa memperbarui langsung."
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
+                                    modifier = Modifier.padding(10.dp)
+                                )
+                            }
+                            Button(
+                                onClick = { onInstallReady(downloadState) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("install_ready_apk_button")
+                            ) {
+                                Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text(
+                                    if (canInstallNow) "Pasang Update Sekarang" else "Izinkan & Pasang Update",
+                                    fontWeight = FontWeight.Bold,
+                                    maxLines = 1
+                                )
+                            }
+                            OutlinedButton(
+                                onClick = onCleanupTemp,
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("delete_temp_apk_button")
+                            ) {
+                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Hapus File Sementara", maxLines = 1)
+                            }
+                        }
+                        is ApkDownloadState.Failed -> {
+                            Text(
+                                text = downloadState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Button(
+                                onClick = { onStartDownload(updateState.remote) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("download_update_github_button")
+                            ) {
+                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
+                                Spacer(Modifier.width(8.dp))
+                                Text("Unduh Ulang di Aplikasi", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                        ApkDownloadState.Idle -> {
+                            Button(
+                                onClick = { onStartDownload(updateState.remote) },
+                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("download_update_github_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.FileDownload,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Unduh & Update (Dalam Aplikasi)", fontWeight = FontWeight.Bold, maxLines = 1)
+                            }
+                        }
+                    }
+                    OutlinedButton(
                         onClick = { onRequestUpdateWhatsApp(updateState.remote) },
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -973,7 +1145,7 @@ private fun AppUpdateCard(
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(Modifier.width(8.dp))
-                        Text("Minta Update via WhatsApp", fontWeight = FontWeight.Bold, maxLines = 1)
+                        Text("Minta Update via WhatsApp", maxLines = 1)
                     }
                 }
             }

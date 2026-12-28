@@ -2,11 +2,13 @@ package com.example.form.ui.preview
 
 import android.graphics.Bitmap
 import android.net.Uri
+import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.gestures.detectTransformGestures
@@ -14,6 +16,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.aspectRatio
@@ -24,10 +27,14 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.automirrored.rounded.List
 import androidx.compose.material.icons.rounded.ChevronLeft
 import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.OpenWith
@@ -35,6 +42,7 @@ import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Tune
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.ZoomOut
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -42,6 +50,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.IconButtonDefaults
@@ -67,6 +76,7 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
@@ -77,10 +87,12 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.unit.dp
 import com.example.form.data.FieldAdjustment
 import com.example.form.data.PrinterCalibrationStore
+import com.example.form.model.KopnusFormType
 import com.example.form.model.PdfFontOption
 import com.example.form.pdf.KopnusPdfEngine
 import com.example.form.pdf.PdfPrintHelper
@@ -92,6 +104,12 @@ import com.example.form.ui.theme.PosOrange
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 import kotlin.math.roundToInt
+
+private data class FormPdfGroup(
+    val formType: KopnusFormType,
+    val pageIndices: List<Int>,
+    val isLandscape: Boolean
+)
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -131,6 +149,7 @@ fun PdfPreviewScreen(
     var panX by remember { mutableFloatStateOf(0f) }
     var panY by remember { mutableFloatStateOf(0f) }
     var showCalibrationSheet by remember { mutableStateOf(false) }
+    var showFormListSheet by remember { mutableStateOf(false) }
 
     // Manual per-field position editor state
     var isEditPositionMode by remember { mutableStateOf(false) }
@@ -153,6 +172,105 @@ fun PdfPreviewScreen(
     val safePageIdx = currentPageIdx.coerceIn(0, (totalPages - 1).coerceAtLeast(0))
     val activeMeta = bundle?.pages?.getOrNull(safePageIdx)
     val activePageKey = activeMeta?.pageKey.orEmpty()
+
+    val formGroups = remember(bundle) {
+        val pages = bundle?.pages ?: return@remember emptyList()
+        val grouped = linkedMapOf<KopnusFormType, MutableList<Int>>()
+        val landscapeMap = mutableMapOf<KopnusFormType, Boolean>()
+        pages.forEachIndexed { idx, meta ->
+            grouped.getOrPut(meta.formType) { mutableListOf() }.add(idx)
+            landscapeMap[meta.formType] = (landscapeMap[meta.formType] ?: true) && meta.isLandscape
+        }
+        grouped.map { (type, indices) ->
+            FormPdfGroup(
+                formType = type,
+                pageIndices = indices,
+                isLandscape = landscapeMap[type] == true
+            )
+        }
+    }
+    val activeGroup = remember(formGroups, activeMeta) {
+        activeMeta?.let { meta -> formGroups.firstOrNull { it.formType == meta.formType } }
+    }
+
+    val safeCustomerName = customerName.ifBlank { "NASABAH" }.uppercase()
+
+    fun shareSingleForm(group: FormPdfGroup) {
+        val srcFile = bundle?.file ?: return
+        if (isPreparingPrint) return
+        scope.launch {
+            isPreparingPrint = true
+            try {
+                val singleFile = PdfPrintHelper.extractFormPdf(
+                    context = context,
+                    sourcePdf = srcFile,
+                    pageIndices = group.pageIndices,
+                    outFileName = "${group.formType.code}_$safeCustomerName"
+                )
+                if (singleFile != null) {
+                    PdfPrintHelper.sharePdf(
+                        context = context,
+                        pdfFile = singleFile,
+                        title = "${group.formType.shortTitle.uppercase()} - $safeCustomerName"
+                    )
+                } else {
+                    Toast.makeText(context, "Gagal menyiapkan file PDF surat.", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                isPreparingPrint = false
+            }
+        }
+    }
+
+    fun printSingleForm(group: FormPdfGroup) {
+        val srcFile = bundle?.file ?: return
+        if (isPreparingPrint) return
+        scope.launch {
+            isPreparingPrint = true
+            try {
+                val singleFile = PdfPrintHelper.extractFormPdf(
+                    context = context,
+                    sourcePdf = srcFile,
+                    pageIndices = group.pageIndices,
+                    outFileName = "${group.formType.code}_$safeCustomerName"
+                )
+                if (singleFile != null) {
+                    onMarkPrinted()
+                    PdfPrintHelper.printA4Pdf(
+                        context = context,
+                        pdfFile = singleFile,
+                        jobName = "${group.formType.code}_$safeCustomerName",
+                        forceLandscape = group.isLandscape
+                    )
+                } else {
+                    Toast.makeText(context, "Gagal menyiapkan surat untuk dicetak.", Toast.LENGTH_SHORT).show()
+                }
+            } finally {
+                isPreparingPrint = false
+            }
+        }
+    }
+
+    fun printAllForms() {
+        val srcFile = bundle?.file ?: return
+        if (isPreparingPrint) return
+        val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
+        onMarkPrinted()
+        scope.launch {
+            isPreparingPrint = true
+            val printFile = try {
+                PdfPrintHelper.preparePrintPdf(context, srcFile, allLandscape)
+            } finally {
+                isPreparingPrint = false
+            }
+            PdfPrintHelper.printA4Pdf(
+                context = context,
+                pdfFile = printFile,
+                jobName = "KOPNUSPOS_$safeCustomerName",
+                forceLandscape = allLandscape
+            )
+        }
+    }
 
     val initialAdjustments = remember(activePageKey, bundle) {
         if (activePageKey.isNotBlank()) calibrationStore.getPageAdjustments(activePageKey) else emptyMap()
@@ -220,6 +338,17 @@ fun PdfPreviewScreen(
                 },
                 actions = {
                     if (activeMeta != null) {
+                        if (!isEditPositionMode && formGroups.isNotEmpty()) {
+                            IconButton(
+                                onClick = { showFormListSheet = true },
+                                modifier = Modifier.testTag("open_form_list_sheet_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Rounded.List,
+                                    contentDescription = "Daftar surat untuk cetak satu per satu"
+                                )
+                            }
+                        }
                         IconButton(
                             onClick = {
                                 isEditPositionMode = !isEditPositionMode
@@ -314,134 +443,139 @@ fun PdfPreviewScreen(
                                 .padding(horizontal = 16.dp, vertical = 10.dp),
                             verticalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            if (activeMeta?.isLandscape == true && totalPages > 1) {
+                            if (activeGroup != null) {
+                                val countLabel = activeGroup.pageIndices.size
+                                val orientLabel = if (activeGroup.isLandscape) " • Landscape" else ""
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    Text(
+                                        text = "Surat aktif: ${activeGroup.formType.shortTitle} ($countLabel hal$orientLabel)",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    if (formGroups.size > 1) {
+                                        TextButton(
+                                            onClick = { showFormListSheet = true },
+                                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 0.dp),
+                                            modifier = Modifier
+                                                .minimumInteractiveComponentSize()
+                                                .testTag("open_form_list_link")
+                                        ) {
+                                            Text(
+                                                text = "Pilih Surat (${formGroups.size})",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.Bold,
+                                                color = PosOrange
+                                            )
+                                        }
+                                    }
+                                }
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
                                     OutlinedButton(
-                                        onClick = {
-                                            val single = PdfPrintHelper.extractSinglePagePdf(
-                                                context = context,
-                                                sourcePdf = bundle.file,
-                                                pageIndex = safePageIdx,
-                                                outFileName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}"
-                                            )
-                                            if (single != null) {
-                                                PdfPrintHelper.sharePdf(
-                                                    context,
-                                                    single,
-                                                    "TTU LANDSCAPE - ${customerName.uppercase()}"
-                                                )
-                                            }
-                                        },
+                                        enabled = !isPreparingPrint,
+                                        onClick = { shareSingleForm(activeGroup) },
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1f)
                                             .height(48.dp)
-                                            .testTag("share_ttu_landscape_button")
+                                            .testTag("share_active_form_button")
                                     ) {
                                         Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
                                         Spacer(Modifier.width(6.dp))
-                                        Text("SHARE TTU A4", maxLines = 1)
+                                        Text(
+                                            text = if (activeGroup.isLandscape) "SHARE TTU" else "SHARE SURAT",
+                                            maxLines = 1
+                                        )
                                     }
                                     Button(
-                                        onClick = {
-                                            val single = PdfPrintHelper.extractSinglePagePdf(
-                                                context = context,
-                                                sourcePdf = bundle.file,
-                                                pageIndex = safePageIdx,
-                                                outFileName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}"
-                                            )
-                                            if (single != null) {
-                                                onMarkPrinted()
-                                                PdfPrintHelper.printA4Pdf(
-                                                    context = context,
-                                                    pdfFile = single,
-                                                    jobName = "TTU_LANDSCAPE_${customerName.ifBlank { "NASABAH" }.uppercase()}",
-                                                    forceLandscape = true
-                                                )
-                                            }
-                                        },
+                                        enabled = !isPreparingPrint,
+                                        onClick = { printSingleForm(activeGroup) },
                                         colors = ButtonDefaults.buttonColors(containerColor = KopnusNavy, contentColor = Color.White),
                                         shape = RoundedCornerShape(12.dp),
                                         modifier = Modifier
                                             .weight(1.3f)
                                             .height(48.dp)
-                                            .testTag("print_ttu_landscape_button")
+                                            .testTag("print_active_form_button")
                                     ) {
-                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        if (isPreparingPrint) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(16.dp)
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(16.dp))
+                                        }
                                         Spacer(Modifier.width(6.dp))
-                                        Text("CETAK TTU LANDSCAPE", maxLines = 1)
+                                        Text(
+                                            text = if (isPreparingPrint) "MENYIAPKAN…"
+                                            else if (activeGroup.isLandscape) "CETAK TTU LANDSCAPE"
+                                            else "CETAK SURAT ($countLabel HAL)",
+                                            maxLines = 1
+                                        )
                                     }
                                 }
                             }
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.spacedBy(10.dp)
-                            ) {
-                                OutlinedButton(
-                                    onClick = {
-                                        PdfPrintHelper.sharePdf(
-                                            context,
-                                            bundle.file,
-                                            "FORMULIR KOPNUSPOS - ${customerName.uppercase()}"
-                                        )
-                                    },
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .height(50.dp)
-                                        .testTag("share_pdf_button")
+                            if (formGroups.size > 1) {
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                                 ) {
-                                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
-                                    Spacer(Modifier.width(6.dp))
-                                    Text("BAGIKAN PDF", maxLines = 1)
-                                }
-
-                                val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
-                                Button(
-                                    enabled = !isPreparingPrint,
-                                    onClick = {
-                                        onMarkPrinted()
-                                        scope.launch {
-                                            isPreparingPrint = true
-                                            val printFile = try {
-                                                PdfPrintHelper.preparePrintPdf(context, bundle.file, allLandscape)
-                                            } finally {
-                                                isPreparingPrint = false
-                                            }
-                                            PdfPrintHelper.printA4Pdf(
+                                    OutlinedButton(
+                                        enabled = !isPreparingPrint,
+                                        onClick = {
+                                            PdfPrintHelper.sharePdf(
                                                 context,
-                                                printFile,
-                                                "KOPNUSPOS_${customerName.ifBlank { "NASABAH" }.uppercase()}",
-                                                forceLandscape = allLandscape
+                                                bundle.file,
+                                                "FORMULIR KOPNUSPOS - $safeCustomerName"
                                             )
-                                        }
-                                    },
-                                    colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1.3f)
-                                        .height(50.dp)
-                                        .testTag("print_all_a4_button")
-                                ) {
-                                    if (isPreparingPrint) {
-                                        CircularProgressIndicator(
-                                            color = Color.White,
-                                            strokeWidth = 2.dp,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                    } else {
-                                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        },
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .height(48.dp)
+                                            .testTag("share_pdf_button")
+                                    ) {
+                                        Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        Spacer(Modifier.width(6.dp))
+                                        Text("BAGIKAN SEMUA", maxLines = 1)
                                     }
-                                    Spacer(Modifier.width(6.dp))
-                                    Text(
-                                        if (isPreparingPrint) "MENYIAPKAN…"
-                                        else if (allLandscape && totalPages == 1) "CETAK TTU LANDSCAPE"
-                                        else "CETAK SEMUA ($totalPages HAL)",
-                                        maxLines = 1
-                                    )
+
+                                    Button(
+                                        enabled = !isPreparingPrint,
+                                        onClick = { printAllForms() },
+                                        colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
+                                        shape = RoundedCornerShape(12.dp),
+                                        modifier = Modifier
+                                            .weight(1.3f)
+                                            .height(48.dp)
+                                            .testTag("print_all_a4_button")
+                                    ) {
+                                        if (isPreparingPrint) {
+                                            CircularProgressIndicator(
+                                                color = Color.White,
+                                                strokeWidth = 2.dp,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        } else {
+                                            Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                                        }
+                                        Spacer(Modifier.width(6.dp))
+                                        Text(
+                                            text = if (isPreparingPrint) "MENYIAPKAN…" else "CETAK SEMUA ($totalPages HAL)",
+                                            maxLines = 1
+                                        )
+                                    }
                                 }
                             }
                         }
@@ -726,6 +860,160 @@ fun PdfPreviewScreen(
                                 }
                             }
                         }
+                    }
+                }
+            }
+        }
+    }
+
+    if (showFormListSheet && bundle != null) {
+        ModalBottomSheet(onDismissRequest = { showFormListSheet = false }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 16.dp)
+                    .padding(bottom = 24.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                Text(
+                    text = "Daftar Surat (${formGroups.size} surat • $totalPages hal)",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
+                    text = "Cetak atau bagikan satu per satu per surat, atau cetak seluruh paket sekaligus.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                )
+                HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                LazyColumn(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .weight(1f, fill = false),
+                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                    contentPadding = PaddingValues(vertical = 4.dp)
+                ) {
+                    itemsIndexed(formGroups, key = { _, g -> g.formType.code }) { idx, group ->
+                        val isCurrent = activeGroup?.formType == group.formType
+                        val firstPage = group.pageIndices.first() + 1
+                        val lastPage = group.pageIndices.last() + 1
+                        val rangeLabel = if (firstPage == lastPage) "Hal $firstPage" else "Hal $firstPage–$lastPage"
+                        val orientLabel = if (group.isLandscape) "Landscape A4" else "Portrait A4"
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = if (isCurrent) {
+                                MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.65f)
+                            } else {
+                                MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.45f)
+                            },
+                            border = BorderStroke(
+                                width = if (isCurrent) 1.5.dp else 1.dp,
+                                color = if (isCurrent) PosOrange else MaterialTheme.colorScheme.outlineVariant
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(start = 12.dp, top = 8.dp, bottom = 8.dp, end = 4.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(30.dp)
+                                        .clip(CircleShape)
+                                        .background(if (isCurrent) PosOrange else KopnusNavy)
+                                ) {
+                                    Text(
+                                        text = "${idx + 1}",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        color = Color.White
+                                    )
+                                }
+                                Column(
+                                    modifier = Modifier.weight(1f),
+                                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                                ) {
+                                    Text(
+                                        text = group.formType.shortTitle,
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontWeight = FontWeight.Bold,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = "${group.pageIndices.size} hal • $rangeLabel • $orientLabel",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                IconButton(
+                                    onClick = {
+                                        currentPageIdx = group.pageIndices.first()
+                                        showFormListSheet = false
+                                    },
+                                    modifier = Modifier.testTag("view_form_${group.formType.code.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Visibility,
+                                        contentDescription = "Lihat ${group.formType.shortTitle}",
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                }
+                                IconButton(
+                                    enabled = !isPreparingPrint,
+                                    onClick = {
+                                        showFormListSheet = false
+                                        shareSingleForm(group)
+                                    },
+                                    modifier = Modifier.testTag("share_form_${group.formType.code.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Share,
+                                        contentDescription = "Bagikan ${group.formType.shortTitle}",
+                                        tint = KopnusNavy
+                                    )
+                                }
+                                IconButton(
+                                    enabled = !isPreparingPrint,
+                                    onClick = {
+                                        showFormListSheet = false
+                                        printSingleForm(group)
+                                    },
+                                    modifier = Modifier.testTag("print_form_${group.formType.code.lowercase()}")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Print,
+                                        contentDescription = "Cetak ${group.formType.shortTitle}",
+                                        tint = PosOrange
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+                if (formGroups.size > 1) {
+                    Button(
+                        enabled = !isPreparingPrint,
+                        onClick = {
+                            showFormListSheet = false
+                            printAllForms()
+                        },
+                        colors = ButtonDefaults.buttonColors(containerColor = PosOrange, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("sheet_print_all_button")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("CETAK SEMUA ($totalPages HAL)", fontWeight = FontWeight.Bold, maxLines = 1)
                     }
                 }
             }

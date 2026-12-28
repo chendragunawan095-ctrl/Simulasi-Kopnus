@@ -161,10 +161,11 @@ jobs:
         run: |
           NOTES="Versi ${{ steps.ver.outputs.name }} (Build ${{ steps.ver.outputs.code }}) — ketuk Kopnus-Credit-Assistant.apk untuk mengunduh & langsung UPDATE tanpa uninstall versi lama (seluruh data tetap aman)."
           if gh release view latest >/dev/null 2>&1; then
-            gh release edit latest --title "Kopnus Credit Assistant v${{ steps.ver.outputs.name }}" --notes "${NOTES}"
+            gh release edit latest --latest --title "Kopnus Credit Assistant v${{ steps.ver.outputs.name }}" --notes "${NOTES}"
             gh release upload latest Kopnus-Credit-Assistant.apk version.json --clobber
           else
             gh release create latest Kopnus-Credit-Assistant.apk version.json \
+              --latest \
               --target "${GITHUB_SHA}" \
               --title "Kopnus Credit Assistant v${{ steps.ver.outputs.name }}" \
               --notes "${NOTES}"

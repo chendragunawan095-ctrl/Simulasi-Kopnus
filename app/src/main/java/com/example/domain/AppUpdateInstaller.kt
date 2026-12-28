@@ -131,6 +131,8 @@ object AppUpdateInstaller {
                     useCaches = false
                     connectTimeout = CONNECT_TIMEOUT_MS
                     readTimeout = READ_TIMEOUT_MS
+                    setRequestProperty("Accept", "application/vnd.android.package-archive, application/octet-stream, */*")
+                    setRequestProperty("Accept-Encoding", "identity")
                     setRequestProperty("Cache-Control", "no-cache")
                     setRequestProperty("User-Agent", "KopnusCreditAssistant-Updater")
                 }
@@ -145,7 +147,13 @@ object AppUpdateInstaller {
                         continue
                     }
                     if (code != HttpURLConnection.HTTP_OK) {
-                        throw IllegalStateException("HTTP $code")
+                        return@withContext ApkDownloadResult.Error(
+                            if (code == 404) {
+                                "File APK tidak ditemukan di rilis terbaru (HTTP 404)."
+                            } else {
+                                "Gagal mengunduh APK (HTTP $code)."
+                            }
+                        )
                     }
 
                     val contentLength = conn.contentLengthLong

@@ -857,7 +857,7 @@ private fun AppUpdateCard(
                             verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
                             Text(
-                                text = "Pembaruan tersedia: v${updateState.info.versionName} (Build ${updateState.info.versionCode})",
+                                text = "Tersedia update: v${updateState.info.versionName} (Build ${updateState.info.versionCode})",
                                 style = MaterialTheme.typography.bodyMedium,
                                 fontWeight = FontWeight.SemiBold,
                                 color = MaterialTheme.colorScheme.onSecondaryContainer

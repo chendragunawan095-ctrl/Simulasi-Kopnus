@@ -2,11 +2,16 @@ package com.example.domain
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import org.json.JSONException
 import org.json.JSONObject
 import java.io.ByteArrayOutputStream
+import java.net.ConnectException
 import java.net.HttpURLConnection
+import java.net.SocketTimeoutException
 import java.net.URI
 import java.net.URL
+import java.net.UnknownHostException
+import javax.net.ssl.SSLException
 
 data class AppUpdateInfo(
     val versionCode: Int,
@@ -21,33 +26,48 @@ sealed interface UpdateCheckResult {
     data class Error(val message: String) : UpdateCheckResult
 }
 
+private class HttpStatusException(val statusCode: Int, val url: String) :
+    Exception("HTTP $statusCode")
+
 object AppUpdateChecker {
     private const val REPO_OWNER = "chendragunawan095-ctrl"
     private const val REPO_NAME = "Simulasikopnus"
-    private const val VERSION_JSON_URL =
+
+    private const val VERSION_JSON_LATEST_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest/download/version.json"
+    private const val VERSION_JSON_TAG_URL =
+        "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/latest/version.json"
+    private const val RELEASE_API_URL =
+        "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val FALLBACK_APK_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest/download/Kopnus-Credit-Assistant.apk"
 
     private const val CONNECT_TIMEOUT_MS = 12_000
     private const val READ_TIMEOUT_MS = 15_000
-    private const val MAX_JSON_BYTES = 64 * 1024
-    private const val MAX_REDIRECTS = 5
+    private const val MAX_JSON_BYTES = 256 * 1024
+    private const val MAX_REDIRECTS = 6
 
-    val ALLOWED_HOSTS: Set<String> = setOf(
+    private val EXACT_ALLOWED_HOSTS: Set<String> = setOf(
         "github.com",
-        "objects.githubusercontent.com",
-        "release-assets.githubusercontent.com",
-        "raw.githubusercontent.com"
+        "api.github.com"
     )
 
+    private val VERSION_FROM_TITLE_REGEX = Regex("""v?(\d+\.\d+\.(\d+))""")
+
+    /**
+     * Allows only HTTPS URLs (no embedded credentials, standard port 443) hosted on
+     * official GitHub domains and GitHub's release CDN subdomains (*.githubusercontent.com).
+     */
     fun isAllowedHttpsUrl(rawUrl: String): Boolean {
         return try {
             val uri = URI(rawUrl.trim())
             val scheme = uri.scheme?.lowercase() ?: return false
             val host = uri.host?.lowercase() ?: return false
             val portValid = uri.port == -1 || uri.port == 443
-            scheme == "https" && uri.userInfo == null && portValid && ALLOWED_HOSTS.contains(host)
+            val hostAllowed = EXACT_ALLOWED_HOSTS.contains(host) ||
+                host == "githubusercontent.com" ||
+                host.endsWith(".githubusercontent.com")
+            scheme == "https" && uri.userInfo == null && portValid && hostAllowed
         } catch (_: Exception) {
             false
         }
@@ -57,42 +77,147 @@ object AppUpdateChecker {
         currentVersionCode: Int,
         currentVersionName: String
     ): UpdateCheckResult = withContext(Dispatchers.IO) {
-        try {
-            val body = fetchTrustedHttpsText(VERSION_JSON_URL)
-            val json = JSONObject(body)
-            val latestCode = json.optInt("versionCode", 0)
-            val latestName = json.optString("versionName", "").trim().ifBlank { "Terbaru" }
-            val rawDownloadUrl = json.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
-            val notes = json.optString("notes", "").trim()
+        var lastError: Exception? = null
 
-            if (latestCode <= 0 || !isAllowedHttpsUrl(rawDownloadUrl)) {
-                return@withContext UpdateCheckResult.Error("Informasi pembaruan tidak valid.")
+        // 1. Try direct version.json endpoints (latest redirect + explicit "latest" tag)
+        for (url in listOf(VERSION_JSON_LATEST_URL, VERSION_JSON_TAG_URL)) {
+            try {
+                val body = fetchTrustedHttpsText(url)
+                return@withContext parseVersionJson(body, currentVersionCode, currentVersionName)
+            } catch (e: Exception) {
+                lastError = e
+                // If network itself is completely down, stop immediately instead of retrying
+                if (e is UnknownHostException || e is ConnectException) break
             }
+        }
 
-            if (latestCode > currentVersionCode) {
+        // 2. Fallback: GitHub Releases REST API (handles renamed/missing redirect aliases)
+        if (lastError !is UnknownHostException && lastError !is ConnectException) {
+            try {
+                val apiBody = fetchTrustedHttpsText(RELEASE_API_URL, isGitHubApi = true)
+                val apiResult = parseGitHubApiRelease(apiBody, currentVersionCode, currentVersionName)
+                if (apiResult != null) return@withContext apiResult
+            } catch (e: Exception) {
+                lastError = e
+            }
+        }
+
+        UpdateCheckResult.Error(formatFriendlyError(lastError))
+    }
+
+    private fun parseVersionJson(
+        body: String,
+        currentVersionCode: Int,
+        currentVersionName: String
+    ): UpdateCheckResult {
+        val json = JSONObject(body)
+        val latestCode = json.optInt("versionCode", 0)
+        val latestName = json.optString("versionName", "").trim().ifBlank { "Terbaru" }
+        val rawDownloadUrl = json.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
+        val notes = json.optString("notes", "").trim()
+
+        if (latestCode <= 0 || !isAllowedHttpsUrl(rawDownloadUrl)) {
+            return UpdateCheckResult.Error("Informasi pembaruan tidak valid.")
+        }
+
+        return if (latestCode > currentVersionCode) {
+            UpdateCheckResult.UpdateAvailable(
+                AppUpdateInfo(
+                    versionCode = latestCode,
+                    versionName = latestName,
+                    downloadUrl = rawDownloadUrl,
+                    notes = notes
+                )
+            )
+        } else {
+            UpdateCheckResult.UpToDate(currentVersionName)
+        }
+    }
+
+    private fun parseGitHubApiRelease(
+        apiBody: String,
+        currentVersionCode: Int,
+        currentVersionName: String
+    ): UpdateCheckResult? {
+        val release = JSONObject(apiBody)
+        val assets = release.optJSONArray("assets") ?: return null
+
+        var versionJsonUrl: String? = null
+        var apkUrl: String? = null
+        for (i in 0 until assets.length()) {
+            val asset = assets.optJSONObject(i) ?: continue
+            val name = asset.optString("name", "").trim()
+            val url = asset.optString("browser_download_url", "").trim()
+            if (!isAllowedHttpsUrl(url)) continue
+            if (name.equals("version.json", ignoreCase = true)) {
+                versionJsonUrl = url
+            } else if (name.endsWith(".apk", ignoreCase = true)) {
+                apkUrl = url
+            }
+        }
+
+        if (!versionJsonUrl.isNullOrBlank()) {
+            val body = fetchTrustedHttpsText(versionJsonUrl)
+            return parseVersionJson(body, currentVersionCode, currentVersionName)
+        }
+
+        if (!apkUrl.isNullOrBlank()) {
+            val title = release.optString("name", "").trim()
+            val match = VERSION_FROM_TITLE_REGEX.find(title) ?: return null
+            val verName = match.groupValues[1]
+            val runNum = match.groupValues[2].toIntOrNull() ?: return null
+            val derivedCode = 100 + runNum
+            return if (derivedCode > currentVersionCode) {
                 UpdateCheckResult.UpdateAvailable(
                     AppUpdateInfo(
-                        versionCode = latestCode,
-                        versionName = latestName,
-                        downloadUrl = rawDownloadUrl,
-                        notes = notes
+                        versionCode = derivedCode,
+                        versionName = verName,
+                        downloadUrl = apkUrl,
+                        notes = release.optString("body", "").trim()
                     )
                 )
             } else {
                 UpdateCheckResult.UpToDate(currentVersionName)
             }
-        } catch (_: Exception) {
-            UpdateCheckResult.Error("Gagal memeriksa pembaruan. Pastikan koneksi internet aktif.")
+        }
+
+        return null
+    }
+
+    private fun formatFriendlyError(error: Exception?): String {
+        return when (error) {
+            is HttpStatusException -> when (error.statusCode) {
+                404 -> "Rilis belum ditemukan (HTTP 404). Pastikan repositori GitHub bersifat Public dan rilis terbaru sudah terbit."
+                401, 403 -> "Akses ditolak atau dibatasi sementara (HTTP ${error.statusCode}). Pastikan repositori bersifat Public lalu coba lagi."
+                429 -> "Terlalu banyak permintaan ke server (HTTP 429). Coba lagi beberapa menit lagi."
+                in 500..599 -> "Server pembaruan sedang gangguan (HTTP ${error.statusCode}). Coba lagi nanti."
+                else -> "Server mengembalikan kode HTTP ${error.statusCode}."
+            }
+            is UnknownHostException, is ConnectException ->
+                "Tidak dapat terhubung ke server. Pastikan koneksi internet aktif."
+            is SocketTimeoutException ->
+                "Waktu pemeriksaan habis (timeout). Periksa kestabilan internet lalu coba lagi."
+            is SSLException ->
+                "Koneksi aman (SSL) gagal. Pastikan tanggal & waktu HP sesuai otomatis."
+            is JSONException ->
+                "Format file informasi pembaruan tidak valid."
+            is SecurityException ->
+                "Alamat pembaruan tidak dikenali atau diblokir."
+            else ->
+                "Gagal memeriksa pembaruan. Coba beberapa saat lagi."
         }
     }
 
-    private fun fetchTrustedHttpsText(startUrl: String): String {
+    private fun fetchTrustedHttpsText(
+        startUrl: String,
+        isGitHubApi: Boolean = false
+    ): String {
         var currentUrl = startUrl
         var redirects = 0
 
         while (redirects <= MAX_REDIRECTS) {
             if (!isAllowedHttpsUrl(currentUrl)) {
-                throw SecurityException("Alamat pembaruan tidak diizinkan.")
+                throw SecurityException("Host tidak diizinkan.")
             }
             val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = false
@@ -100,7 +225,11 @@ object AppUpdateChecker {
                 useCaches = false
                 connectTimeout = CONNECT_TIMEOUT_MS
                 readTimeout = READ_TIMEOUT_MS
-                setRequestProperty("Accept", "application/json")
+                setRequestProperty(
+                    "Accept",
+                    if (isGitHubApi) "application/vnd.github+json" else "application/json, text/plain, */*"
+                )
+                setRequestProperty("Accept-Encoding", "identity")
                 setRequestProperty("Cache-Control", "no-cache")
                 setRequestProperty("User-Agent", "KopnusCreditAssistant-Updater")
             }
@@ -109,13 +238,12 @@ object AppUpdateChecker {
                 if (code in 300..399) {
                     val location = conn.getHeaderField("Location")?.trim().orEmpty()
                     if (location.isEmpty()) throw IllegalStateException("Redirect tanpa lokasi.")
-                    val resolved = URI(currentUrl).resolve(location).toString()
-                    currentUrl = resolved
+                    currentUrl = URI(currentUrl).resolve(location).toString()
                     redirects++
                     continue
                 }
                 if (code != HttpURLConnection.HTTP_OK) {
-                    throw IllegalStateException("HTTP $code")
+                    throw HttpStatusException(code, currentUrl)
                 }
                 conn.inputStream.use { input ->
                     val out = ByteArrayOutputStream()

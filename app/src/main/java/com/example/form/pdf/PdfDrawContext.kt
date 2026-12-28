@@ -34,7 +34,8 @@ data class DrawnElementMeta(
     val rightN: Float,
     val bottomN: Float,
     val isBoxedDigits: Boolean = false,
-    val baseSizePt: Float = 0f
+    val baseSizePt: Float = 0f,
+    val defaultBold: Boolean = false
 )
 
 /**
@@ -91,6 +92,18 @@ class PdfDrawContext(
 
     private fun adjFor(key: String): FieldAdjustment = fieldAdjustments[key] ?: FieldAdjustment()
 
+    private fun configureTextPaint(defaultBold: Boolean, adj: FieldAdjustment): Paint {
+        val wantBold = when (adj.boldOverride) {
+            1 -> true
+            -1 -> false
+            else -> defaultBold
+        }
+        val p = if (wantBold) boldPaint else textPaint
+        p.isFakeBoldText = wantBold && !(p.typeface?.isBold ?: false)
+        p.textSkewX = if (adj.italic) -0.22f else 0f
+        return p
+    }
+
     private fun recordBox(
         key: String,
         label: String,
@@ -99,7 +112,8 @@ class PdfDrawContext(
         topPx: Float,
         rightPx: Float,
         bottomPx: Float,
-        baseSizePt: Float = 0f
+        baseSizePt: Float = 0f,
+        defaultBold: Boolean = false
     ) {
         val list = recordElements ?: return
         val w = dest.width().coerceAtLeast(1f)
@@ -119,7 +133,8 @@ class PdfDrawContext(
                 rightN = maxOf(lN, rN),
                 bottomN = maxOf(tN, bN),
                 isBoxedDigits = kind == DrawnElementKind.BOXED_DIGITS,
-                baseSizePt = baseSizePt
+                baseSizePt = baseSizePt,
+                defaultBold = defaultBold
             )
         )
     }
@@ -185,7 +200,7 @@ class PdfDrawContext(
         val enx = nx + adj.dxN
         val eny = ny + adj.dyN
 
-        val p = if (bold) boldPaint else textPaint
+        val p = configureTextPaint(bold, adj)
         p.textAlign = align
         p.textScaleX = 1.0f
 
@@ -246,6 +261,8 @@ class PdfDrawContext(
         canvas.drawText(drawTextFinal, baseX, baseY, p)
         canvas.restore()
         p.textScaleX = 1.0f
+        p.isFakeBoldText = false
+        p.textSkewX = 0f
 
         val boxL = when (align) {
             Paint.Align.LEFT -> baseX
@@ -261,7 +278,8 @@ class PdfDrawContext(
             topPx = baseY + fm.ascent - 1f,
             rightPx = boxR + 2f,
             bottomPx = baseY + fm.descent + 1f,
-            baseSizePt = sizePt * fontSizeMultiplier
+            baseSizePt = sizePt * fontSizeMultiplier,
+            defaultBold = bold
         )
     }
 
@@ -283,7 +301,7 @@ class PdfDrawContext(
         val enx = nx + adj.dxN
         val eny = ny + adj.dyN
 
-        val p = if (bold) boldPaint else textPaint
+        val p = configureTextPaint(bold, adj)
         p.textAlign = Paint.Align.LEFT
         p.textScaleX = 1.0f
 
@@ -341,6 +359,8 @@ class PdfDrawContext(
         }
         canvas.restore()
         p.textScaleX = 1.0f
+        p.isFakeBoldText = false
+        p.textSkewX = 0f
 
         recordBox(
             key = key,
@@ -350,7 +370,8 @@ class PdfDrawContext(
             topPx = clipTop,
             rightPx = baseX + maxLineW + 2f,
             bottomPx = clipBottom,
-            baseSizePt = sizePt * fontSizeMultiplier
+            baseSizePt = sizePt * fontSizeMultiplier,
+            defaultBold = bold
         )
     }
 
@@ -390,7 +411,7 @@ class PdfDrawContext(
         val maxW = (innerR - innerL).coerceAtLeast(1f)
         val maxH = (innerB - innerT).coerceAtLeast(1f)
 
-        val p = if (bold) boldPaint else textPaint
+        val p = configureTextPaint(bold, adj)
         p.textAlign = Paint.Align.LEFT
         p.textScaleX = 1.0f
 
@@ -438,6 +459,8 @@ class PdfDrawContext(
         }
         if (linesToDraw.isEmpty()) {
             p.textScaleX = 1.0f
+            p.isFakeBoldText = false
+            p.textSkewX = 0f
             return
         }
 
@@ -456,6 +479,8 @@ class PdfDrawContext(
         }
         canvas.restore()
         p.textScaleX = 1.0f
+        p.isFakeBoldText = false
+        p.textSkewX = 0f
 
         recordBox(
             key = key,
@@ -465,7 +490,8 @@ class PdfDrawContext(
             topPx = startTop - 1f,
             rightPx = innerL + maxLineW + 2f,
             bottomPx = startTop + blockH + 1f,
-            baseSizePt = sizePt * fontSizeMultiplier
+            baseSizePt = sizePt * fontSizeMultiplier,
+            defaultBold = bold
         )
     }
 
@@ -569,17 +595,20 @@ class PdfDrawContext(
 
         val boxW = pw(eStepNx) * 0.85f
         var sz = sizePt * fontSizeMultiplier * adj.sizeScale
-        boldPaint.textSize = sz
-        boldPaint.textAlign = Paint.Align.CENTER
-        while (sz > 4.2f && boxW > 0f && boldPaint.measureText("W") > boxW) {
+        val p = configureTextPaint(defaultBold = true, adj = adj)
+        p.textSize = sz
+        p.textAlign = Paint.Align.CENTER
+        while (sz > 4.2f && boxW > 0f && p.measureText("W") > boxW) {
             sz -= 0.25f
-            boldPaint.textSize = sz
+            p.textSize = sz
         }
         val baseY = py(eNy)
         clean.forEachIndexed { i, ch ->
-            canvas.drawText(ch.toString(), px(eStartNx + i * eStepNx), baseY, boldPaint)
+            canvas.drawText(ch.toString(), px(eStartNx + i * eStepNx), baseY, p)
         }
-        val fm = boldPaint.fontMetrics
+        val fm = p.fontMetrics
+        p.isFakeBoldText = false
+        p.textSkewX = 0f
         val leftPx = px(eStartNx) - pw(eStepNx) * 0.5f
         val rightPx = px(eStartNx + (clean.length - 1).coerceAtLeast(0) * eStepNx) + pw(eStepNx) * 0.5f
         val displayLabel = if (!fieldLabel.isNullOrBlank()) "$fieldLabel: $clean" else "Kotak: $clean"
@@ -591,7 +620,8 @@ class PdfDrawContext(
             topPx = baseY + fm.ascent - 1.5f,
             rightPx = rightPx,
             bottomPx = baseY + fm.descent + 1.5f,
-            baseSizePt = sizePt * fontSizeMultiplier
+            baseSizePt = sizePt * fontSizeMultiplier,
+            defaultBold = true
         )
     }
 

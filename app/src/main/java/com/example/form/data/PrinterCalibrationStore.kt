@@ -14,13 +14,17 @@ data class FieldAdjustment(
     val dxN: Float = 0f,
     val dyN: Float = 0f,
     val sizeScale: Float = 1f,
-    val stepScale: Float = 1f
+    val stepScale: Float = 1f,
+    val boldOverride: Int = 0,
+    val italic: Boolean = false
 ) {
     fun isDefault(): Boolean =
         kotlin.math.abs(dxN) < 0.00005f &&
             kotlin.math.abs(dyN) < 0.00005f &&
             kotlin.math.abs(sizeScale - 1f) < 0.005f &&
-            kotlin.math.abs(stepScale - 1f) < 0.005f
+            kotlin.math.abs(stepScale - 1f) < 0.005f &&
+            boldOverride == 0 &&
+            !italic
 }
 
 /**
@@ -87,7 +91,9 @@ class PrinterCalibrationStore(context: Context) {
                     dxN = item.optDouble("dx", 0.0).toFloat(),
                     dyN = item.optDouble("dy", 0.0).toFloat(),
                     sizeScale = item.optDouble("sz", 1.0).toFloat().coerceIn(0.50f, 2.20f),
-                    stepScale = item.optDouble("sp", 1.0).toFloat().coerceIn(0.65f, 1.60f)
+                    stepScale = item.optDouble("sp", 1.0).toFloat().coerceIn(0.65f, 1.60f),
+                    boldOverride = item.optInt("bd", 0).coerceIn(-1, 1),
+                    italic = item.optBoolean("it", false)
                 )
                 if (!adj.isDefault()) out[k] = adj
             }
@@ -110,6 +116,8 @@ class PrinterCalibrationStore(context: Context) {
                 put("dy", adj.dyN.toDouble())
                 put("sz", adj.sizeScale.toDouble())
                 put("sp", adj.stepScale.toDouble())
+                if (adj.boldOverride != 0) put("bd", adj.boldOverride)
+                if (adj.italic) put("it", true)
             }
             obj.put(k, item)
         }
@@ -178,6 +186,8 @@ class PrinterCalibrationStore(context: Context) {
                                 put("dy", adj.dyN.toDouble())
                                 put("sz", adj.sizeScale.toDouble())
                                 put("sp", adj.stepScale.toDouble())
+                                if (adj.boldOverride != 0) put("bd", adj.boldOverride)
+                                if (adj.italic) put("it", true)
                             }
                             pageObj.put(fieldKey, item)
                         }
@@ -256,7 +266,9 @@ class PrinterCalibrationStore(context: Context) {
                             dxN = safeFiniteFloat(item.optDouble("dx", 0.0), -0.35f, 0.35f, 0f),
                             dyN = safeFiniteFloat(item.optDouble("dy", 0.0), -0.35f, 0.35f, 0f),
                             sizeScale = safeFiniteFloat(item.optDouble("sz", 1.0), 0.50f, 2.20f, 1f),
-                            stepScale = safeFiniteFloat(item.optDouble("sp", 1.0), 0.65f, 1.60f, 1f)
+                            stepScale = safeFiniteFloat(item.optDouble("sp", 1.0), 0.65f, 1.60f, 1f),
+                            boldOverride = item.optInt("bd", 0).coerceIn(-1, 1),
+                            italic = item.optBoolean("it", false)
                         )
                         if (!adj.isDefault()) {
                             fieldMap[fk] = adj
@@ -298,6 +310,8 @@ class PrinterCalibrationStore(context: Context) {
                             put("dy", adj.dyN.toDouble())
                             put("sz", adj.sizeScale.toDouble())
                             put("sp", adj.stepScale.toDouble())
+                            if (adj.boldOverride != 0) put("bd", adj.boldOverride)
+                            if (adj.italic) put("it", true)
                         }
                     )
                 }

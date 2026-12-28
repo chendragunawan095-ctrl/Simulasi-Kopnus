@@ -1,11 +1,7 @@
 package com.example.ui.screens
 
-import android.content.ClipData
-import android.content.ClipboardManager
-import android.content.Context
 import android.graphics.Bitmap
 import android.net.Uri
-import android.widget.Toast
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -31,8 +27,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
-import androidx.compose.material.icons.rounded.Chat
-import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Email
 import androidx.compose.material.icons.rounded.FileDownload
@@ -41,13 +35,8 @@ import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Percent
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Storage
-import androidx.compose.material.icons.rounded.SystemUpdate
 import androidx.compose.material.icons.rounded.TableChart
-import androidx.compose.material.icons.rounded.Verified
-import androidx.compose.material.icons.rounded.WarningAmber
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.AlertDialog
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -63,34 +52,44 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
-import androidx.compose.material.icons.rounded.Close
-import androidx.compose.material.icons.rounded.DeleteOutline
+import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.Download
+import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.InstallMobile
+import androidx.compose.material.icons.rounded.Refresh
+import androidx.compose.material.icons.rounded.SystemUpdate
+import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
+import com.example.BuildConfig
 import com.example.domain.AoProfile
-import com.example.domain.ApkDownloadState
-import com.example.domain.AppUpdateCheckState
-import com.example.domain.AppUpdateChecker
-import com.example.domain.AppUpdateInstaller
+import com.example.domain.AppUpdateInfo
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
-import com.example.domain.InstalledAppIdentity
+import com.example.domain.DownloadProgress
 import com.example.domain.LoanCalculator
 import com.example.domain.LocalAccountInfo
-import com.example.domain.RemoteAppVersion
 import com.example.form.ui.components.SignatureSlotCard
 import com.example.ui.theme.JetBrainsMono
-import kotlinx.coroutines.launch
+import java.io.File
+import java.util.Locale
+
+sealed interface AppUpdateUiState {
+    data object Idle : AppUpdateUiState
+    data object Checking : AppUpdateUiState
+    data class UpToDate(val versionName: String) : AppUpdateUiState
+    data class Available(val info: AppUpdateInfo) : AppUpdateUiState
+    data class Downloading(val info: AppUpdateInfo, val progress: DownloadProgress) : AppUpdateUiState
+    data class ReadyToInstall(val info: AppUpdateInfo, val apkFile: File) : AppUpdateUiState
+    data class Error(val message: String, val retryInfo: AppUpdateInfo? = null) : AppUpdateUiState
+}
 
 @Composable
 fun SettingsScreen(
@@ -113,25 +112,17 @@ fun SettingsScreen(
     onExportFullBackupToUri: (Uri) -> Unit = {},
     onShareFullBackup: (String) -> Unit = {},
     onImportBackupFromUri: (Uri) -> Unit = {},
-    sharedUpdateState: AppUpdateCheckState? = null,
-    onSharedUpdateStateChange: ((AppUpdateCheckState) -> Unit)? = null,
-    sharedDownloadState: ApkDownloadState = ApkDownloadState.Idle,
-    onStartInAppDownload: ((RemoteAppVersion) -> Unit)? = null,
-    onCancelInAppDownload: (() -> Unit)? = null,
-    onInstallReadyApk: ((ApkDownloadState.ReadyToInstall) -> Unit)? = null,
-    onCleanupTempApk: (() -> Unit)? = null,
+    updateState: AppUpdateUiState = AppUpdateUiState.Idle,
+    onCheckForUpdate: () -> Unit = {},
+    onStartUpdateDownload: (AppUpdateInfo) -> Unit = {},
+    onCancelUpdateDownload: () -> Unit = {},
+    onInstallDownloadedApk: (File) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    val context = LocalContext.current
-    val scope = rememberCoroutineScope()
     var nameInput by remember(aoProfile.name) { mutableStateOf(aoProfile.name) }
     var phoneInput by remember(aoProfile.phone) { mutableStateOf(aoProfile.phone) }
     var showAdminDialog by remember { mutableStateOf(false) }
     var showFullBackupDialog by remember { mutableStateOf(false) }
-    var localUpdateState by remember { mutableStateOf<AppUpdateCheckState>(AppUpdateCheckState.Idle) }
-    val updateState = sharedUpdateState ?: localUpdateState
-    val setUpdateState: (AppUpdateCheckState) -> Unit = onSharedUpdateStateChange ?: { localUpdateState = it }
-    val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
 
     val fullBackupFileName = remember(savedSimCount, savedFormCount) {
         "KopnusBackup_${savedSimCount}sim_${savedFormCount}form.json"
@@ -441,49 +432,14 @@ fun SettingsScreen(
                 )
             }
 
-            // In-Place App Update Card
+            // Simple In-App APK Update Card (Check -> Download -> Install -> Auto-delete APK)
             item {
                 AppUpdateCard(
-                    appIdentity = appIdentity,
                     updateState = updateState,
-                    downloadState = sharedDownloadState,
-                    onCheckUpdate = {
-                        if (updateState !is AppUpdateCheckState.Checking) {
-                            scope.launch {
-                                setUpdateState(AppUpdateCheckState.Checking)
-                                val result = AppUpdateChecker.checkForUpdate(appIdentity.signingSha256)
-                                if (result !is AppUpdateCheckState.Error) {
-                                    AppUpdateChecker.markCheckedNow(context)
-                                }
-                                setUpdateState(result)
-                            }
-                        }
-                    },
-                    onCopyFingerprint = {
-                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
-                        clipboard?.setPrimaryClip(
-                            ClipData.newPlainText("Kopnus SHA-256", appIdentity.signingSha256)
-                        )
-                        Toast.makeText(context, "Sidik kunci SHA-256 disalin.", Toast.LENGTH_SHORT).show()
-                    },
-                    onStartDownload = { remote ->
-                        if (onStartInAppDownload != null) {
-                            onStartInAppDownload(remote)
-                        } else {
-                            AppUpdateChecker.openUpdateDownload(context = context, remote = remote)
-                        }
-                    },
-                    onCancelDownload = { onCancelInAppDownload?.invoke() },
-                    onInstallReady = { ready -> onInstallReadyApk?.invoke(ready) },
-                    onCleanupTemp = { onCleanupTempApk?.invoke() },
-                    onRequestUpdateWhatsApp = { remote ->
-                        AppUpdateChecker.requestUpdateViaWhatsApp(
-                            context = context,
-                            localIdentity = appIdentity,
-                            remote = remote,
-                            aoName = aoProfile.name
-                        )
-                    }
+                    onCheckForUpdate = onCheckForUpdate,
+                    onStartDownload = onStartUpdateDownload,
+                    onCancelDownload = onCancelUpdateDownload,
+                    onInstallApk = onInstallDownloadedApk
                 )
             }
 
@@ -761,18 +717,12 @@ private fun BackupRestoreCard(
 
 @Composable
 private fun AppUpdateCard(
-    appIdentity: InstalledAppIdentity,
-    updateState: AppUpdateCheckState,
-    downloadState: ApkDownloadState,
-    onCheckUpdate: () -> Unit,
-    onCopyFingerprint: () -> Unit,
-    onStartDownload: (RemoteAppVersion) -> Unit,
+    updateState: AppUpdateUiState,
+    onCheckForUpdate: () -> Unit,
+    onStartDownload: (AppUpdateInfo) -> Unit,
     onCancelDownload: () -> Unit,
-    onInstallReady: (ApkDownloadState.ReadyToInstall) -> Unit,
-    onCleanupTemp: () -> Unit,
-    onRequestUpdateWhatsApp: (RemoteAppVersion) -> Unit
+    onInstallApk: (File) -> Unit
 ) {
-    val context = LocalContext.current
     Surface(
         shape = RoundedCornerShape(20.dp),
         color = MaterialTheme.colorScheme.surface,
@@ -782,7 +732,7 @@ private fun AppUpdateCard(
     ) {
         Column(
             modifier = Modifier.padding(16.dp),
-            verticalArrangement = Arrangement.spacedBy(10.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -809,7 +759,7 @@ private fun AppUpdateCard(
                         fontWeight = FontWeight.Bold
                     )
                     Text(
-                        text = "Versi terpasang: ${AppUpdateChecker.currentVersionLabel()}",
+                        text = "Versi terpasang: v${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         style = MaterialTheme.typography.bodySmall,
                         fontFamily = JetBrainsMono,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
@@ -818,279 +768,258 @@ private fun AppUpdateCard(
             }
 
             when (updateState) {
-                AppUpdateCheckState.Idle -> Unit
-                AppUpdateCheckState.Checking -> {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(10.dp)
-                    ) {
-                        CircularProgressIndicator(
-                            modifier = Modifier.size(18.dp),
-                            strokeWidth = 2.dp
-                        )
-                        Text(
-                            text = "Memeriksa aplikasi...",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                }
-                is AppUpdateCheckState.UpToDate -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.Verified,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onTertiaryContainer,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Text(
-                                text = "Aplikasi sudah versi terbaru (v${updateState.currentVersionName}).",
-                                style = MaterialTheme.typography.bodySmall,
-                                fontWeight = FontWeight.SemiBold,
-                                color = MaterialTheme.colorScheme.onTertiaryContainer
-                            )
-                        }
-                    }
-                }
-                is AppUpdateCheckState.UpdateAvailable -> {
-                    Surface(
-                        shape = RoundedCornerShape(12.dp),
-                        color = MaterialTheme.colorScheme.secondaryContainer,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(
-                            modifier = Modifier.padding(12.dp),
-                            verticalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            Text(
-                                text = "Pembaruan tersedia: v${updateState.remote.versionName} (Build ${updateState.remote.versionCode})",
-                                style = MaterialTheme.typography.labelLarge,
-                                fontWeight = FontWeight.Bold,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            Text(
-                                text = updateState.remote.notes,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onSecondaryContainer
-                            )
-                            if (updateState.isSignatureMismatch) {
-                                Surface(
-                                    shape = RoundedCornerShape(8.dp),
-                                    color = MaterialTheme.colorScheme.errorContainer,
-                                    modifier = Modifier.fillMaxWidth()
-                                ) {
-                                    Row(
-                                        modifier = Modifier.padding(8.dp),
-                                        verticalAlignment = Alignment.CenterVertically,
-                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Rounded.WarningAmber,
-                                            contentDescription = null,
-                                            tint = MaterialTheme.colorScheme.onErrorContainer,
-                                            modifier = Modifier.size(18.dp)
-                                        )
-                                        Text(
-                                            text = "Kunci tanda tangan APK berbeda dengan aplikasi terpasang. Cadangkan data terlebih dahulu sebelum memperbarui.",
-                                            style = MaterialTheme.typography.bodySmall,
-                                            color = MaterialTheme.colorScheme.onErrorContainer
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                is AppUpdateCheckState.Error -> {
-                    Text(
-                        text = updateState.message,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.error
-                    )
-                }
-            }
-
-            Column(
-                modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                OutlinedButton(
-                    onClick = onCheckUpdate,
-                    enabled = updateState !is AppUpdateCheckState.Checking,
-                    shape = RoundedCornerShape(12.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(48.dp)
-                        .testTag("check_update_button")
-                ) {
-                    Text("Cek Update", maxLines = 1)
-                }
-                if (updateState is AppUpdateCheckState.UpdateAvailable) {
-                    val canInstallNow = AppUpdateInstaller.canRequestPackageInstalls(context)
-                    when (downloadState) {
-                        is ApkDownloadState.Downloading -> {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Column(
-                                    modifier = Modifier.padding(12.dp),
-                                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                                ) {
-                                    if (downloadState.progress != null) {
-                                        LinearProgressIndicator(
-                                            progress = { downloadState.progress },
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    } else {
-                                        LinearProgressIndicator(
-                                            color = MaterialTheme.colorScheme.secondary,
-                                            modifier = Modifier.fillMaxWidth()
-                                        )
-                                    }
-                                    val pctText = downloadState.progress?.let { "${(it * 100).toInt()}% • " }.orEmpty()
-                                    val sizeText = if (downloadState.totalBytes > 0L) {
-                                        "${AppUpdateInstaller.formatMegabytes(downloadState.downloadedBytes)} / ${AppUpdateInstaller.formatMegabytes(downloadState.totalBytes)}"
-                                    } else {
-                                        AppUpdateInstaller.formatMegabytes(downloadState.downloadedBytes)
-                                    }
-                                    Text(
-                                        text = "Mengunduh di dalam aplikasi… $pctText$sizeText",
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                    OutlinedButton(
-                                        onClick = onCancelDownload,
-                                        shape = RoundedCornerShape(12.dp),
-                                        modifier = Modifier
-                                            .fillMaxWidth()
-                                            .height(48.dp)
-                                            .testTag("cancel_in_app_download_button")
-                                    ) {
-                                        Icon(Icons.Rounded.Close, contentDescription = null, modifier = Modifier.size(18.dp))
-                                        Spacer(Modifier.width(8.dp))
-                                        Text("Batalkan Unduhan", maxLines = 1)
-                                    }
-                                }
-                            }
-                        }
-                        is ApkDownloadState.ReadyToInstall -> {
-                            Surface(
-                                shape = RoundedCornerShape(12.dp),
-                                color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.7f),
-                                modifier = Modifier.fillMaxWidth()
-                            ) {
-                                Text(
-                                    text = if (canInstallNow) {
-                                        "APK siap dipasang (${AppUpdateInstaller.formatMegabytes(downloadState.sizeBytes)}). File akan terhapus otomatis setelah update selesai."
-                                    } else {
-                                        "APK siap (${AppUpdateInstaller.formatMegabytes(downloadState.sizeBytes)}). Aktifkan izin pemasangan sekali saja agar aplikasi bisa memperbarui langsung."
-                                    },
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onTertiaryContainer,
-                                    modifier = Modifier.padding(10.dp)
-                                )
-                            }
-                            Button(
-                                onClick = { onInstallReady(downloadState) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("install_ready_apk_button")
-                            ) {
-                                Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text(
-                                    if (canInstallNow) "Pasang Update Sekarang" else "Izinkan & Pasang Update",
-                                    fontWeight = FontWeight.Bold,
-                                    maxLines = 1
-                                )
-                            }
-                            OutlinedButton(
-                                onClick = onCleanupTemp,
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("delete_temp_apk_button")
-                            ) {
-                                Icon(Icons.Rounded.DeleteOutline, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Hapus File Sementara", maxLines = 1)
-                            }
-                        }
-                        is ApkDownloadState.Failed -> {
-                            Text(
-                                text = downloadState.message,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error
-                            )
-                            Button(
-                                onClick = { onStartDownload(updateState.remote) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("download_update_github_button")
-                            ) {
-                                Icon(Icons.Rounded.FileDownload, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(8.dp))
-                                Text("Unduh Ulang di Aplikasi", fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                        ApkDownloadState.Idle -> {
-                            Button(
-                                onClick = { onStartDownload(updateState.remote) },
-                                colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(48.dp)
-                                    .testTag("download_update_github_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.FileDownload,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                                Spacer(Modifier.width(8.dp))
-                                Text("Unduh & Update (Dalam Aplikasi)", fontWeight = FontWeight.Bold, maxLines = 1)
-                            }
-                        }
-                    }
+                is AppUpdateUiState.Idle -> {
                     OutlinedButton(
-                        onClick = { onRequestUpdateWhatsApp(updateState.remote) },
+                        onClick = onCheckForUpdate,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .height(48.dp)
-                            .testTag("request_update_whatsapp_button")
+                            .testTag("check_update_button")
                     ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Chat,
-                            contentDescription = null,
-                            modifier = Modifier.size(18.dp)
-                        )
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Minta Update via WhatsApp", maxLines = 1)
+                        Text("Cek Update", maxLines = 1)
+                    }
+                }
+
+                is AppUpdateUiState.Checking -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+                        ) {
+                            CircularProgressIndicator(
+                                strokeWidth = 2.5.dp,
+                                modifier = Modifier.size(18.dp),
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Memeriksa aplikasi...",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = MaterialTheme.colorScheme.onPrimaryContainer
+                            )
+                        }
+                    }
+                }
+
+                is AppUpdateUiState.UpToDate -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Aplikasi sudah versi terbaru (v${updateState.versionName}).",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = onCheckForUpdate,
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("check_update_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Cek Update", maxLines = 1)
+                    }
+                }
+
+                is AppUpdateUiState.Available -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer.copy(alpha = 0.7f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Column(
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Text(
+                                text = "Pembaruan tersedia: v${updateState.info.versionName} (Build ${updateState.info.versionCode})",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer
+                            )
+                            Text(
+                                text = "File APK otomatis terhapus setelah berhasil dipasang.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSecondaryContainer.copy(alpha = 0.85f)
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { onStartDownload(updateState.info) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("download_install_update_button")
+                    ) {
+                        Icon(Icons.Rounded.Download, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Download & Instal", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+
+                is AppUpdateUiState.Downloading -> {
+                    val progress = updateState.progress
+                    val downloadedMb = formatBytesMb(progress.downloadedBytes)
+                    val label = if (progress.percent >= 0) {
+                        val totalMb = formatBytesMb(progress.totalBytes)
+                        "Mengunduh v${updateState.info.versionName}... ${progress.percent}% ($downloadedMb / $totalMb MB)"
+                    } else {
+                        "Mengunduh v${updateState.info.versionName}... $downloadedMb MB"
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.bodySmall,
+                            fontFamily = JetBrainsMono,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        if (progress.percent >= 0) {
+                            LinearProgressIndicator(
+                                progress = { progress.percent / 100f },
+                                color = MaterialTheme.colorScheme.secondary,
+                                trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        } else {
+                            LinearProgressIndicator(
+                                color = MaterialTheme.colorScheme.secondary,
+                                trackColor = MaterialTheme.colorScheme.secondaryContainer,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(8.dp)
+                                    .clip(RoundedCornerShape(4.dp))
+                            )
+                        }
+                        OutlinedButton(
+                            onClick = onCancelDownload,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("cancel_update_download_button")
+                        ) {
+                            Text("Batal", maxLines = 1)
+                        }
+                    }
+                }
+
+                is AppUpdateUiState.ReadyToInstall -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.tertiaryContainer.copy(alpha = 0.65f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.tertiary,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = "Unduhan selesai. APK akan langsung terhapus setelah pemasangan berhasil.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onTertiaryContainer
+                            )
+                        }
+                    }
+                    Button(
+                        onClick = { onInstallApk(updateState.apkFile) },
+                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("install_downloaded_apk_button")
+                    ) {
+                        Icon(Icons.Rounded.InstallMobile, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Instal Sekarang", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+
+                is AppUpdateUiState.Error -> {
+                    Surface(
+                        color = MaterialTheme.colorScheme.errorContainer.copy(alpha = 0.75f),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.ErrorOutline,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.error,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Text(
+                                text = updateState.message,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onErrorContainer
+                            )
+                        }
+                    }
+                    OutlinedButton(
+                        onClick = {
+                            val retry = updateState.retryInfo
+                            if (retry != null) onStartDownload(retry) else onCheckForUpdate()
+                        },
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(48.dp)
+                            .testTag("retry_update_button")
+                    ) {
+                        Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(if (updateState.retryInfo != null) "Unduh Ulang" else "Coba Lagi", maxLines = 1)
                     }
                 }
             }
         }
     }
 }
+
+private fun formatBytesMb(bytes: Long): String {
+    val mb = bytes.coerceAtLeast(0L) / (1024.0 * 1024.0)
+    return String.format(Locale.US, "%.1f", mb)
+}
+
 

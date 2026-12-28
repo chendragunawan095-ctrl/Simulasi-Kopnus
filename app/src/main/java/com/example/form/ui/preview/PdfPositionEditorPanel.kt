@@ -71,7 +71,9 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.form.data.FieldAdjustment
@@ -147,17 +149,19 @@ fun PdfElementsOverlay(
     val currentOnSelect by rememberUpdatedState(onSelectElement)
     val currentOnUpdate by rememberUpdatedState(onUpdateAdjustment)
 
+    val normalLiveTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL) }
+    val boldLiveTypeface = remember { Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD) }
     val liveTextPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = PosOrangeDark.toArgb()
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldLiveTypeface
             textAlign = Paint.Align.LEFT
         }
     }
     val liveBoxPaint = remember {
         Paint(Paint.ANTI_ALIAS_FLAG).apply {
             color = PosOrangeDark.toArgb()
-            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+            typeface = boldLiveTypeface
             textAlign = Paint.Align.CENTER
         }
     }
@@ -279,7 +283,9 @@ fun PdfElementsOverlay(
                 val hasDelta = abs(cur.dxN - saved.dxN) > 0.00015f ||
                     abs(cur.dyN - saved.dyN) > 0.00015f ||
                     abs(cur.sizeScale - saved.sizeScale) > 0.005f ||
-                    abs(cur.stepScale - saved.stepScale) > 0.005f
+                    abs(cur.stepScale - saved.stepScale) > 0.005f ||
+                    cur.boldOverride != saved.boldOverride ||
+                    cur.italic != saved.italic
 
                 // Mask original baked bitmap mark when moved so the live preview feels truly real-time
                 if (hasDelta) {
@@ -371,6 +377,14 @@ fun PdfElementsOverlay(
                             )
                         }
                         sel.isBoxedDigits -> {
+                            val liveWantBold = when (cur.boldOverride) {
+                                1 -> true
+                                -1 -> false
+                                else -> sel.defaultBold
+                            }
+                            liveBoxPaint.typeface = if (liveWantBold) boldLiveTypeface else normalLiveTypeface
+                            liveBoxPaint.isFakeBoldText = false
+                            liveBoxPaint.textSkewX = if (cur.italic) -0.22f else 0f
                             val digitsText = sel.label.substringAfterLast(":").trim()
                             val count = digitsText.length.coerceAtLeast(1)
                             val cellW = boxW / count
@@ -387,8 +401,17 @@ fun PdfElementsOverlay(
                                 val cellCx = left + (idx + 0.5f) * cellW
                                 nc.drawText(ch.toString(), cellCx, baseline, liveBoxPaint)
                             }
+                            liveBoxPaint.textSkewX = 0f
                         }
                         sel.kind == DrawnElementKind.TEXT -> {
+                            val liveWantBold = when (cur.boldOverride) {
+                                1 -> true
+                                -1 -> false
+                                else -> sel.defaultBold
+                            }
+                            liveTextPaint.typeface = if (liveWantBold) boldLiveTypeface else normalLiveTypeface
+                            liveTextPaint.isFakeBoldText = false
+                            liveTextPaint.textSkewX = if (cur.italic) -0.22f else 0f
                             val previewText = sel.label
                             var txtSz = (boxH * 0.78f).coerceAtLeast(4f)
                             liveTextPaint.textSize = txtSz
@@ -401,6 +424,7 @@ fun PdfElementsOverlay(
                             val baseline = cy - (fm.ascent + fm.descent) / 2f
                             drawContext.canvas.nativeCanvas.drawText(previewText, left + 1f, baseline, liveTextPaint)
                             liveTextPaint.textScaleX = 1f
+                            liveTextPaint.textSkewX = 0f
                         }
                         else -> Unit
                     }
@@ -593,7 +617,17 @@ fun PdfPositionControlPanel(
                         val dxMm = formatSignedMm(selectedAdj.dxN * pageWidthMm)
                         val dyMm = formatSignedMm(selectedAdj.dyN * pageHeightMm)
                         val ptSummary = if (selectedElement.baseSizePt > 0f) {
-                            " • Font: ${formatPt(selectedElement.baseSizePt * selectedAdj.sizeScale)}"
+                            val effectiveBold = when (selectedAdj.boldOverride) {
+                                1 -> true
+                                -1 -> false
+                                else -> selectedElement.defaultBold
+                            }
+                            val styleSuffix = buildList {
+                                if (effectiveBold) add("Tebal") else if (selectedAdj.boldOverride == -1) add("Tipis")
+                                if (selectedAdj.italic) add("Miring")
+                            }.joinToString(" ")
+                            val stylePart = if (styleSuffix.isNotEmpty()) " • $styleSuffix" else ""
+                            " • Font: ${formatPt(selectedElement.baseSizePt * selectedAdj.sizeScale)}$stylePart"
                         } else ""
                         Text(
                             text = "X: $dxMm • Y: $dyMm$ptSummary",
@@ -898,6 +932,116 @@ fun PdfPositionControlPanel(
                                     color = KopnusNavy,
                                     maxLines = 1,
                                     modifier = Modifier.width(48.dp)
+                                )
+                            }
+
+                            val effectiveBold = when (selectedAdj.boldOverride) {
+                                1 -> true
+                                -1 -> false
+                                else -> selectedElement.defaultBold
+                            }
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Text(
+                                    text = "Gaya",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(38.dp)
+                                )
+                                FilterChip(
+                                    selected = !effectiveBold,
+                                    onClick = {
+                                        val nextBoldOverride = if (selectedElement.defaultBold) -1 else 0
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(boldOverride = nextBoldOverride)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Tipis",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Normal,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = KopnusNavy,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = KopnusNavyContainer.copy(alpha = 0.55f),
+                                        labelColor = KopnusNavy
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("font_style_thin_chip")
+                                )
+                                FilterChip(
+                                    selected = effectiveBold,
+                                    onClick = {
+                                        val nextBoldOverride = if (!selectedElement.defaultBold) 1 else 0
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(boldOverride = nextBoldOverride)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Tebal",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontWeight = FontWeight.Bold,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = KopnusNavy,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = KopnusNavyContainer.copy(alpha = 0.55f),
+                                        labelColor = KopnusNavy
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("font_style_bold_chip")
+                                )
+                                FilterChip(
+                                    selected = selectedAdj.italic,
+                                    onClick = {
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(italic = !selectedAdj.italic)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Miring",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            fontStyle = FontStyle.Italic,
+                                            fontWeight = FontWeight.Medium,
+                                            textAlign = TextAlign.Center,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.fillMaxWidth()
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = PosOrangeDark,
+                                        selectedLabelColor = Color.White,
+                                        containerColor = PosOrangeContainer.copy(alpha = 0.65f),
+                                        labelColor = PosOrangeDark
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("font_style_italic_chip")
                                 )
                             }
                         } else {

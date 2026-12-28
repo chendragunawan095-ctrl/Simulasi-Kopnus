@@ -206,9 +206,14 @@ object AppUpdateInstaller {
             }
 
             val cleanExpectedHash = expectedSha256.trim().uppercase()
-            if (cleanExpectedHash.length == 64 && !verifyFileSha256(tempFile, cleanExpectedHash)) {
-                tempFile.delete()
-                return@withContext ApkDownloadResult.Error("Pemeriksaan keutuhan APK gagal. Silakan unduh ulang.")
+            val fileSha256Verified = if (cleanExpectedHash.length == 64) {
+                if (!verifyFileSha256(tempFile, cleanExpectedHash)) {
+                    tempFile.delete()
+                    return@withContext ApkDownloadResult.Error("Pemeriksaan keutuhan APK gagal. Silakan unduh ulang.")
+                }
+                true
+            } else {
+                false
             }
 
             if (finalFile.exists()) finalFile.delete()
@@ -220,7 +225,8 @@ object AppUpdateInstaller {
             val authCheck = AppIntegrityGuard.verifyUpdateApkAuthenticity(
                 context = context,
                 apkFile = finalFile,
-                expectedManifestSigningSha256 = expectedSigningSha256
+                expectedManifestSigningSha256 = expectedSigningSha256,
+                fileSha256Verified = fileSha256Verified
             )
             if (authCheck.isFailure) {
                 finalFile.delete()

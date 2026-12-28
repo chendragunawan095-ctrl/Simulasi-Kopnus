@@ -8,6 +8,7 @@ import android.os.Build
 import com.example.BuildConfig
 import java.io.File
 import java.security.MessageDigest
+import java.util.jar.JarFile
 
 /**
  * Verifies APK signing certificate integrity both at runtime (anti-tamper check for release builds)
@@ -20,18 +21,67 @@ object AppIntegrityGuard {
      * signing certificate, or empty string if unavailable.
      */
     fun getInstalledSigningSha256(context: Context): String {
-        return try {
-            val pm = context.packageManager
-            val pkgInfo: PackageInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageInfo(context.packageName, PackageManager.GET_SIGNATURES)
+        return getInstalledSigningSha256s(context).firstOrNull().orEmpty()
+    }
+
+    /**
+     * Returns all SHA-256 hex digests (uppercase, no colons) of the currently installed app's
+     * signing certificates across API 28+ signingInfo and legacy signatures fallbacks.
+     */
+    private fun getInstalledSigningSha256s(context: Context): Set<String> {
+        val pm = context.packageManager
+        val out = linkedSetOf<String>()
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val info = getPackageInfoCompat(pm, context.packageName, PackageManager.GET_SIGNING_CERTIFICATES)
+                out.addAll(extractAllCertSha256s(info))
+            } catch (_: Exception) {
+                // Fall through to legacy GET_SIGNATURES
             }
-            extractPrimaryCertSha256(pkgInfo)
-        } catch (_: Exception) {
-            ""
         }
+        if (out.isEmpty()) {
+            try {
+                @Suppress("DEPRECATION")
+                val info = getPackageInfoCompat(pm, context.packageName, PackageManager.GET_SIGNATURES)
+                out.addAll(extractAllCertSha256s(info))
+            } catch (_: Exception) {
+                // Ignore
+            }
+        }
+        return out
+    }
+
+    /**
+     * Returns all SHA-256 hex digests extracted from a downloaded APK file using multiple
+     * Android APIs (GET_SIGNING_CERTIFICATES, GET_SIGNATURES, and verified JAR v1 certs)
+     * to work around OEM bugs in PackageManager.getPackageArchiveInfo.
+     */
+    private fun getArchiveSigningSha256s(pm: PackageManager, apkFile: File): Set<String> {
+        val out = linkedSetOf<String>()
+        val path = apkFile.absolutePath
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            try {
+                val info = getPackageArchiveInfoCompat(pm, path, PackageManager.GET_SIGNING_CERTIFICATES)
+                if (info != null) out.addAll(extractAllCertSha256s(info))
+            } catch (_: Exception) {
+                // Fall through
+            }
+        }
+        if (out.isEmpty()) {
+            try {
+                @Suppress("DEPRECATION")
+                val info = getPackageArchiveInfoCompat(pm, path, PackageManager.GET_SIGNATURES)
+                if (info != null) out.addAll(extractAllCertSha256s(info))
+            } catch (_: Exception) {
+                // Fall through
+            }
+        }
+        if (out.isEmpty()) {
+            out.addAll(extractJarCertSha256s(apkFile))
+        }
+        return out
     }
 
     /**
@@ -41,16 +91,12 @@ object AppIntegrityGuard {
     fun verifyUpdateApkAuthenticity(
         context: Context,
         apkFile: File,
-        expectedManifestSigningSha256: String = ""
+        expectedManifestSigningSha256: String = "",
+        fileSha256Verified: Boolean = false
     ): Result<Unit> {
         return try {
             val pm = context.packageManager
-            val archiveInfo: PackageInfo? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNING_CERTIFICATES)
-            } else {
-                @Suppress("DEPRECATION")
-                pm.getPackageArchiveInfo(apkFile.absolutePath, PackageManager.GET_SIGNATURES)
-            }
+            val archiveInfo: PackageInfo? = getPackageArchiveInfoCompat(pm, apkFile.absolutePath, 0)
             if (archiveInfo == null) {
                 return Result.failure(SecurityException("Paket APK pembaruan tidak dapat dibaca."))
             }
@@ -58,17 +104,38 @@ object AppIntegrityGuard {
                 return Result.failure(SecurityException("ID paket APK pembaruan tidak sesuai."))
             }
 
-            val apkCert = extractPrimaryCertSha256(archiveInfo)
-            val installedCert = getInstalledSigningSha256(context)
-            if (apkCert.isEmpty() || installedCert.isEmpty()) {
-                return Result.failure(SecurityException("Tanda tangan digital APK tidak dapat diverifikasi."))
-            }
-            if (!constantTimeEqualsHex(apkCert, installedCert)) {
-                return Result.failure(SecurityException("Tanda tangan APK berbeda dari aplikasi terpasang. Pembaruan dibatalkan demi keamanan."))
+            val installedCerts = getInstalledSigningSha256s(context)
+            val apkCerts = getArchiveSigningSha256s(pm, apkFile)
+            val cleanMetaCert = expectedManifestSigningSha256.replace(":", "").trim().uppercase()
+
+            if (installedCerts.isEmpty()) {
+                return Result.failure(SecurityException("Tanda tangan aplikasi terpasang tidak dapat dibaca."))
             }
 
-            val cleanMetaCert = expectedManifestSigningSha256.replace(":", "").trim().uppercase()
-            if (cleanMetaCert.length == 64 && !constantTimeEqualsHex(apkCert, cleanMetaCert)) {
+            if (apkCerts.isEmpty()) {
+                // Workaround for OEM ROMs where getPackageArchiveInfo strips v2/v3 signingInfo:
+                // only proceed if the full-file SHA-256 already matched AND the release manifest
+                // signing cert matches the installed app; Android PackageInstaller still enforces
+                // cryptographic signature matching before installing the update.
+                val manifestMatchesInstalled =
+                    cleanMetaCert.length == 64 && installedCerts.any { constantTimeEqualsHex(it, cleanMetaCert) }
+                return if (fileSha256Verified && manifestMatchesInstalled) {
+                    Result.success(Unit)
+                } else {
+                    Result.failure(SecurityException("Tanda tangan digital APK tidak dapat diverifikasi."))
+                }
+            }
+
+            val matchesInstalled = apkCerts.any { apkCert ->
+                installedCerts.any { instCert -> constantTimeEqualsHex(apkCert, instCert) }
+            }
+            if (!matchesInstalled) {
+                return Result.failure(
+                    SecurityException("Tanda tangan APK berbeda dari aplikasi terpasang. Pembaruan dibatalkan demi keamanan.")
+                )
+            }
+
+            if (cleanMetaCert.length == 64 && apkCerts.none { constantTimeEqualsHex(it, cleanMetaCert) }) {
                 return Result.failure(SecurityException("Sertifikat APK tidak cocok dengan data rilis resmi."))
             }
             Result.success(Unit)
@@ -87,26 +154,72 @@ object AppIntegrityGuard {
         if (BuildConfig.DEBUG) return false
         val isDebuggable = (context.applicationInfo.flags and ApplicationInfo.FLAG_DEBUGGABLE) != 0
         if (isDebuggable) return true
-        val cert = getInstalledSigningSha256(context)
-        return cert.isEmpty()
+        return getInstalledSigningSha256s(context).isEmpty()
     }
 
-    private fun extractPrimaryCertSha256(pkgInfo: PackageInfo): String {
-        val certBytes: ByteArray? = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-            val signingInfo = pkgInfo.signingInfo ?: return ""
-            val sigs = if (signingInfo.hasMultipleSigners()) {
-                signingInfo.apkContentsSigners
-            } else {
-                signingInfo.signingCertificateHistory
-            }
-            sigs?.firstOrNull()?.toByteArray()
+    private fun getPackageInfoCompat(pm: PackageManager, packageName: String, flags: Int): PackageInfo {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageInfo(packageName, PackageManager.PackageInfoFlags.of(flags.toLong()))
         } else {
             @Suppress("DEPRECATION")
-            pkgInfo.signatures?.firstOrNull()?.toByteArray()
+            pm.getPackageInfo(packageName, flags)
         }
-        if (certBytes == null || certBytes.isEmpty()) return ""
+    }
+
+    private fun getPackageArchiveInfoCompat(pm: PackageManager, archivePath: String, flags: Int): PackageInfo? {
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            pm.getPackageArchiveInfo(archivePath, PackageManager.PackageInfoFlags.of(flags.toLong()))
+        } else {
+            @Suppress("DEPRECATION")
+            pm.getPackageArchiveInfo(archivePath, flags)
+        }
+    }
+
+    private fun extractAllCertSha256s(pkgInfo: PackageInfo): Set<String> {
+        val out = linkedSetOf<String>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+            val signingInfo = pkgInfo.signingInfo
+            if (signingInfo != null) {
+                signingInfo.apkContentsSigners?.forEach { sig ->
+                    sha256Hex(sig.toByteArray())?.let { out.add(it) }
+                }
+                signingInfo.signingCertificateHistory?.forEach { sig ->
+                    sha256Hex(sig.toByteArray())?.let { out.add(it) }
+                }
+            }
+        }
+        @Suppress("DEPRECATION")
+        pkgInfo.signatures?.forEach { sig ->
+            sha256Hex(sig.toByteArray())?.let { out.add(it) }
+        }
+        return out
+    }
+
+    private fun extractJarCertSha256s(apkFile: File): Set<String> {
+        val out = linkedSetOf<String>()
+        return try {
+            JarFile(apkFile, true).use { jar ->
+                val entry = jar.getJarEntry("AndroidManifest.xml") ?: return out
+                jar.getInputStream(entry).use { input ->
+                    val buf = ByteArray(8 * 1024)
+                    while (input.read(buf) != -1) {
+                        // Reading to EOF triggers JAR signature verification
+                    }
+                }
+                entry.certificates?.forEach { cert ->
+                    sha256Hex(cert.encoded)?.let { out.add(it) }
+                }
+            }
+            out
+        } catch (_: Exception) {
+            out
+        }
+    }
+
+    private fun sha256Hex(bytes: ByteArray?): String? {
+        if (bytes == null || bytes.isEmpty()) return null
         return MessageDigest.getInstance("SHA-256")
-            .digest(certBytes)
+            .digest(bytes)
             .joinToString("") { "%02X".format(it) }
     }
 

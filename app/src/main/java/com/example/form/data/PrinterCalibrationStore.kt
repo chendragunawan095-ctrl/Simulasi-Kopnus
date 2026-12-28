@@ -86,7 +86,7 @@ class PrinterCalibrationStore(context: Context) {
                 val adj = FieldAdjustment(
                     dxN = item.optDouble("dx", 0.0).toFloat(),
                     dyN = item.optDouble("dy", 0.0).toFloat(),
-                    sizeScale = item.optDouble("sz", 1.0).toFloat().coerceIn(0.55f, 1.80f),
+                    sizeScale = item.optDouble("sz", 1.0).toFloat().coerceIn(0.50f, 2.20f),
                     stepScale = item.optDouble("sp", 1.0).toFloat().coerceIn(0.65f, 1.60f)
                 )
                 if (!adj.isDefault()) out[k] = adj
@@ -255,7 +255,7 @@ class PrinterCalibrationStore(context: Context) {
                         val adj = FieldAdjustment(
                             dxN = safeFiniteFloat(item.optDouble("dx", 0.0), -0.35f, 0.35f, 0f),
                             dyN = safeFiniteFloat(item.optDouble("dy", 0.0), -0.35f, 0.35f, 0f),
-                            sizeScale = safeFiniteFloat(item.optDouble("sz", 1.0), 0.55f, 1.80f, 1f),
+                            sizeScale = safeFiniteFloat(item.optDouble("sz", 1.0), 0.50f, 2.20f, 1f),
                             stepScale = safeFiniteFloat(item.optDouble("sp", 1.0), 0.65f, 1.60f, 1f)
                         )
                         if (!adj.isDefault()) {

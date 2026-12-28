@@ -819,63 +819,6 @@ private fun AppUpdateCard(
                 }
             }
 
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.primaryContainer.copy(alpha = 0.55f),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Text(
-                    text = "Update diunduh langsung ke ruang privat di dalam aplikasi (tidak masuk folder Download) dan otomatis terhapus setelah instalasi selesai. Data nasabah tetap aman selama ID paket & kunci tanda tangan sama.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
-                )
-            }
-
-            // Installed package & signing key fingerprint for verifying seamless in-place updates
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f),
-                border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(start = 12.dp, top = 6.dp, bottom = 6.dp, end = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(
-                        modifier = Modifier.weight(1f),
-                        verticalArrangement = Arrangement.spacedBy(2.dp)
-                    ) {
-                        Text(
-                            text = "ID Paket: ${appIdentity.applicationId}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = JetBrainsMono,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Text(
-                            text = "Kunci SHA-256: ${appIdentity.signingSha256Short}",
-                            style = MaterialTheme.typography.labelSmall,
-                            fontFamily = JetBrainsMono,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                    }
-                    IconButton(
-                        onClick = onCopyFingerprint,
-                        modifier = Modifier.testTag("copy_signing_fingerprint_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.ContentCopy,
-                            contentDescription = "Salin sidik kunci SHA-256",
-                            modifier = Modifier.size(18.dp),
-                            tint = MaterialTheme.colorScheme.primary
-                        )
-                    }
-                }
-            }
-
             when (updateState) {
                 AppUpdateCheckState.Idle -> Unit
                 AppUpdateCheckState.Checking -> {
@@ -888,7 +831,7 @@ private fun AppUpdateCard(
                             strokeWidth = 2.dp
                         )
                         Text(
-                            text = "Memeriksa versi terbaru di GitHub...",
+                            text = "Memeriksa aplikasi...",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

@@ -112,6 +112,54 @@ enum class PdfFontOption(
         category = PdfFontCategory.TULISAN_TANGAN,
         fontResId = R.font.playpen_sans,
         sizeMultiplier = 0.96f
+    ),
+    ARCHITECTS_DAUGHTER(
+        id = "architects_daughter",
+        displayName = "Tangan Balok Arsitek",
+        subtitle = "Huruf cetak tegak & sangat rapi",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.architects_daughter,
+        sizeMultiplier = 0.98f
+    ),
+    HANDLEE(
+        id = "handlee",
+        displayName = "Tangan Pena Harian",
+        subtitle = "Alami, lembut & mudah dibaca",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.handlee,
+        sizeMultiplier = 1.06f
+    ),
+    INDIE_FLOWER(
+        id = "indie_flower",
+        displayName = "Tangan Santai Bulat",
+        subtitle = "Angka jelas & goresan hidup",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.indie_flower,
+        sizeMultiplier = 1.12f
+    ),
+    SHADOWS_INTO_LIGHT(
+        id = "shadows_into_light",
+        displayName = "Tangan Ramping 0.5",
+        subtitle = "Tinggi, tipis seperti pulpen gel",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.shadows_into_light,
+        sizeMultiplier = 1.18f
+    ),
+    BAD_SCRIPT(
+        id = "bad_script",
+        displayName = "Tangan Miring Pulpen",
+        subtitle = "Luwes seperti catatan tinta halus",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.bad_script,
+        sizeMultiplier = 1.08f
+    ),
+    MALI(
+        id = "mali",
+        displayName = "Tangan Simpel Rapi",
+        subtitle = "Proporsional & bersih di dalam kotak",
+        category = PdfFontCategory.TULISAN_TANGAN,
+        fontResId = R.font.mali,
+        sizeMultiplier = 1.00f
     );
 
     fun toComposeFontFamily(): FontFamily = FontFamily(

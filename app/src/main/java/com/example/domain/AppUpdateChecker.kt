@@ -180,7 +180,7 @@ object AppUpdateChecker {
                     versionName = remoteName,
                     notes = json.optString(
                         "notes",
-                        "Pembaruan tersedia di GitHub Releases. Unduh dan pasang langsung menimpa versi lama tanpa uninstall agar seluruh data tetap aman."
+                        "Pembaruan tersedia. Unduh dan pasang langsung menimpa versi lama tanpa uninstall agar seluruh data tetap aman."
                     ),
                     signingSha256 = remoteSha,
                     downloadUrl = safeDownloadUrl,

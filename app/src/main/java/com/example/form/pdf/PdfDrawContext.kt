@@ -33,7 +33,8 @@ data class DrawnElementMeta(
     val topN: Float,
     val rightN: Float,
     val bottomN: Float,
-    val isBoxedDigits: Boolean = false
+    val isBoxedDigits: Boolean = false,
+    val baseSizePt: Float = 0f
 )
 
 /**
@@ -97,7 +98,8 @@ class PdfDrawContext(
         leftPx: Float,
         topPx: Float,
         rightPx: Float,
-        bottomPx: Float
+        bottomPx: Float,
+        baseSizePt: Float = 0f
     ) {
         val list = recordElements ?: return
         val w = dest.width().coerceAtLeast(1f)
@@ -116,7 +118,8 @@ class PdfDrawContext(
                 topN = minOf(tN, bN),
                 rightN = maxOf(lN, rN),
                 bottomN = maxOf(tN, bN),
-                isBoxedDigits = kind == DrawnElementKind.BOXED_DIGITS
+                isBoxedDigits = kind == DrawnElementKind.BOXED_DIGITS,
+                baseSizePt = baseSizePt
             )
         )
     }
@@ -250,7 +253,16 @@ class PdfDrawContext(
             Paint.Align.RIGHT -> baseX - actualW
         }
         val boxR = boxL + actualW
-        recordBox(key, drawTextFinal, DrawnElementKind.TEXT, boxL - 2f, baseY + fm.ascent - 1f, boxR + 2f, baseY + fm.descent + 1f)
+        recordBox(
+            key = key,
+            label = drawTextFinal,
+            kind = DrawnElementKind.TEXT,
+            leftPx = boxL - 2f,
+            topPx = baseY + fm.ascent - 1f,
+            rightPx = boxR + 2f,
+            bottomPx = baseY + fm.descent + 1f,
+            baseSizePt = sizePt * fontSizeMultiplier
+        )
     }
 
     fun drawWrapped(
@@ -330,7 +342,16 @@ class PdfDrawContext(
         canvas.restore()
         p.textScaleX = 1.0f
 
-        recordBox(key, upperText, DrawnElementKind.TEXT, baseX - 2f, clipTop, baseX + maxLineW + 2f, clipBottom)
+        recordBox(
+            key = key,
+            label = upperText,
+            kind = DrawnElementKind.TEXT,
+            leftPx = baseX - 2f,
+            topPx = clipTop,
+            rightPx = baseX + maxLineW + 2f,
+            bottomPx = clipBottom,
+            baseSizePt = sizePt * fontSizeMultiplier
+        )
     }
 
     /**
@@ -436,7 +457,16 @@ class PdfDrawContext(
         canvas.restore()
         p.textScaleX = 1.0f
 
-        recordBox(key, upperText, DrawnElementKind.TEXT, innerL - 2f, startTop - 1f, innerL + maxLineW + 2f, startTop + blockH + 1f)
+        recordBox(
+            key = key,
+            label = upperText,
+            kind = DrawnElementKind.TEXT,
+            leftPx = innerL - 2f,
+            topPx = startTop - 1f,
+            rightPx = innerL + maxLineW + 2f,
+            bottomPx = startTop + blockH + 1f,
+            baseSizePt = sizePt * fontSizeMultiplier
+        )
     }
 
     private fun wrapTextToWidth(text: String, paint: Paint, maxW: Float): List<String> {
@@ -553,7 +583,16 @@ class PdfDrawContext(
         val leftPx = px(eStartNx) - pw(eStepNx) * 0.5f
         val rightPx = px(eStartNx + (clean.length - 1).coerceAtLeast(0) * eStepNx) + pw(eStepNx) * 0.5f
         val displayLabel = if (!fieldLabel.isNullOrBlank()) "$fieldLabel: $clean" else "Kotak: $clean"
-        recordBox(key, displayLabel, DrawnElementKind.BOXED_DIGITS, leftPx, baseY + fm.ascent - 1.5f, rightPx, baseY + fm.descent + 1.5f)
+        recordBox(
+            key = key,
+            label = displayLabel,
+            kind = DrawnElementKind.BOXED_DIGITS,
+            leftPx = leftPx,
+            topPx = baseY + fm.ascent - 1.5f,
+            rightPx = rightPx,
+            bottomPx = baseY + fm.descent + 1.5f,
+            baseSizePt = sizePt * fontSizeMultiplier
+        )
     }
 
     fun drawSignatureBox(sigKey: String, leftN: Float, topN: Float, rightN: Float, bottomN: Float, strokePt: Float = 1.4f) {

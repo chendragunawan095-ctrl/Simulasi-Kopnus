@@ -137,7 +137,7 @@ object AppUpdateInstaller {
                     return@withContext Result.failure(
                         IllegalStateException(
                             if (code == 404) {
-                                "File APK belum tersedia atau repositori GitHub bersifat Private (HTTP 404)."
+                                "File pembaruan belum tersedia saat ini. Coba lagi nanti atau hubungi admin."
                             } else {
                                 "Gagal mengunduh APK (kode HTTP $code)."
                             }

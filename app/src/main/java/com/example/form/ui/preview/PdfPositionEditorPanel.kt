@@ -26,6 +26,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.FileDownload
@@ -34,6 +35,7 @@ import androidx.compose.material.icons.rounded.KeyboardArrowDown
 import androidx.compose.material.icons.rounded.KeyboardArrowLeft
 import androidx.compose.material.icons.rounded.KeyboardArrowRight
 import androidx.compose.material.icons.rounded.KeyboardArrowUp
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material.icons.rounded.RestartAlt
 import androidx.compose.material.icons.rounded.ZoomIn
 import androidx.compose.material.icons.rounded.ZoomOut
@@ -590,8 +592,11 @@ fun PdfPositionControlPanel(
                         }
                         val dxMm = formatSignedMm(selectedAdj.dxN * pageWidthMm)
                         val dyMm = formatSignedMm(selectedAdj.dyN * pageHeightMm)
+                        val ptSummary = if (selectedElement.baseSizePt > 0f) {
+                            " • Font: ${formatPt(selectedElement.baseSizePt * selectedAdj.sizeScale)}"
+                        } else ""
                         Text(
-                            text = "X: $dxMm • Y: $dyMm • Geser live lalu klik Simpan",
+                            text = "X: $dxMm • Y: $dyMm$ptSummary",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = JetBrainsMono,
                             color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -816,40 +821,120 @@ fun PdfPositionControlPanel(
                             }
                         }
 
-                        // Size scale slider
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            Text(
-                                text = "Ukuran",
-                                style = MaterialTheme.typography.labelMedium,
-                                fontWeight = FontWeight.SemiBold,
-                                color = KopnusNavy,
-                                maxLines = 1,
-                                modifier = Modifier.width(64.dp)
-                            )
-                            Slider(
-                                value = selectedAdj.sizeScale,
-                                onValueChange = { newVal ->
-                                    onUpdateAdjustment(selectedElement.key, selectedAdj.copy(sizeScale = newVal))
-                                },
-                                valueRange = 0.60f..1.60f,
-                                colors = SliderDefaults.colors(
-                                    thumbColor = PosOrange,
-                                    activeTrackColor = PosOrange
-                                ),
-                                modifier = Modifier.weight(1f)
-                            )
-                            Text(
-                                text = "${(selectedAdj.sizeScale * 100).roundToInt()}%",
-                                style = MaterialTheme.typography.labelSmall,
-                                fontFamily = JetBrainsMono,
-                                color = KopnusNavy,
-                                maxLines = 1,
-                                modifier = Modifier.width(42.dp)
-                            )
+                        // Font size (exact pt + -/+ 1 pt steppers for text/boxed digits) or percentage scale (check/signature)
+                        if (selectedElement.baseSizePt > 0f) {
+                            val basePt = selectedElement.baseSizePt
+                            val currentPt = basePt * selectedAdj.sizeScale
+                            val minScale = 0.50f
+                            val maxScale = 2.20f
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Font",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(38.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val targetPt = (currentPt - 1f).coerceAtLeast(basePt * minScale)
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = (targetPt / basePt).coerceIn(minScale, maxScale))
+                                        )
+                                    },
+                                    enabled = selectedAdj.sizeScale > minScale + 0.01f,
+                                    modifier = Modifier.testTag("font_size_decrease_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Perkecil ukuran font",
+                                        tint = KopnusNavy,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Slider(
+                                    value = selectedAdj.sizeScale.coerceIn(minScale, maxScale),
+                                    onValueChange = { newVal ->
+                                        onUpdateAdjustment(selectedElement.key, selectedAdj.copy(sizeScale = newVal))
+                                    },
+                                    valueRange = minScale..maxScale,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = PosOrange,
+                                        activeTrackColor = PosOrange
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("font_size_slider")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val targetPt = (currentPt + 1f).coerceAtMost(basePt * maxScale)
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = (targetPt / basePt).coerceIn(minScale, maxScale))
+                                        )
+                                    },
+                                    enabled = selectedAdj.sizeScale < maxScale - 0.01f,
+                                    modifier = Modifier.testTag("font_size_increase_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Perbesar ukuran font",
+                                        tint = PosOrangeDark,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Text(
+                                    text = formatPt(currentPt),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.Bold,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(48.dp)
+                                )
+                            }
+                        } else {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Text(
+                                    text = "Ukuran",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(64.dp)
+                                )
+                                Slider(
+                                    value = selectedAdj.sizeScale.coerceIn(0.50f, 2.20f),
+                                    onValueChange = { newVal ->
+                                        onUpdateAdjustment(selectedElement.key, selectedAdj.copy(sizeScale = newVal))
+                                    },
+                                    valueRange = 0.50f..2.20f,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = PosOrange,
+                                        activeTrackColor = PosOrange
+                                    ),
+                                    modifier = Modifier.weight(1f)
+                                )
+                                Text(
+                                    text = "${(selectedAdj.sizeScale * 100).roundToInt()}%",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontFamily = JetBrainsMono,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(42.dp)
+                                )
+                            }
                         }
 
                         // Boxed-digit spacing slider (only shown for DD MM YYYY, NIK, NPWP, etc.)
@@ -970,4 +1055,13 @@ private fun formatSignedMm(mm: Float): String {
     val rounded = (mm * 10f).roundToInt() / 10f
     val prefix = if (rounded > 0f) "+" else ""
     return "$prefix${rounded} mm"
+}
+
+private fun formatPt(pt: Float): String {
+    val half = (pt * 2f).roundToInt() / 2f
+    return if (abs(half - half.roundToInt()) < 0.05f) {
+        "${half.roundToInt()}pt"
+    } else {
+        "${half}pt"
+    }
 }

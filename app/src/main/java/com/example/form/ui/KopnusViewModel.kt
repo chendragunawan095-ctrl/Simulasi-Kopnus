@@ -302,6 +302,101 @@ class KopnusViewModel(
         }
     }
 
+    /**
+     * Updates only AO name and/or AO signature in branch defaults (preserving NIP, Admin, CCO, Kacab, etc.).
+     * Passing null leaves that field unchanged; passing empty string clears it.
+     */
+    fun syncAoFromExternal(name: String? = null, signature: String? = null) {
+        viewModelScope.launch {
+            val current = withContext(Dispatchers.IO) { repository.getBranchDefaultsOnce() }
+            val newName = name?.trim() ?: current.petugasNama
+            val newSig = signature ?: current.aoSignature
+            if (newName == current.petugasNama && newSig == current.aoSignature) return@launch
+            repository.saveBranchDefaults(
+                current.copy(
+                    petugasNama = newName,
+                    aoSignature = newSig
+                )
+            )
+            // Keep open draft aligned only if it is currently empty or matching the old default
+            _editor.update { st ->
+                if (st.payload.isEmpty()) return@update st
+                val updated = st.payload.toMutableMap()
+                if (name != null) {
+                    val existing = updated[FormKeys.PETUGAS_NAMA].orEmpty()
+                    if (existing.isBlank() || existing.equals(current.petugasNama, ignoreCase = true)) {
+                        updated[FormKeys.PETUGAS_NAMA] = newName
+                    }
+                }
+                if (signature != null) {
+                    val existingSig = updated[FormKeys.SIG_AO].orEmpty()
+                    if (existingSig.isBlank() || existingSig == current.aoSignature) {
+                        updated[FormKeys.SIG_AO] = newSig
+                    }
+                }
+                st.copy(payload = updated)
+            }
+        }
+    }
+
+    /**
+     * One-time startup alignment so existing AO profile data in main Pengaturan automatically
+     * fills empty Pengaturan Cabang AO fields (and vice-versa if only Form had data).
+     */
+    fun syncInitialAoIfEmpty(
+        aoName: String,
+        signaturePath: String,
+        onFillMainAo: (name: String, encodedSignature: String) -> Unit
+    ) {
+        viewModelScope.launch {
+            val current = withContext(Dispatchers.IO) { repository.getBranchDefaultsOnce() }
+            val cleanMainName = aoName.trim()
+            var targetFormName = current.petugasNama
+            var targetFormSig = current.aoSignature
+            var needsFormSave = false
+
+            if (targetFormName.isBlank() && cleanMainName.isNotBlank()) {
+                targetFormName = cleanMainName
+                needsFormSave = true
+            }
+            if (targetFormSig.isBlank() && signaturePath.isNotBlank()) {
+                val encodedFromFile = withContext(Dispatchers.IO) {
+                    runCatching {
+                        val file = java.io.File(signaturePath)
+                        if (!file.exists()) return@runCatching ""
+                        val bmp = android.graphics.BitmapFactory.decodeFile(file.absolutePath)
+                            ?: return@runCatching ""
+                        val enc = com.example.form.util.SignatureBgRemover.encodeToSignatureString(bmp)
+                        bmp.recycle()
+                        enc
+                    }.getOrDefault("")
+                }
+                if (encodedFromFile.isNotBlank()) {
+                    targetFormSig = encodedFromFile
+                    needsFormSave = true
+                }
+            }
+            if (needsFormSave) {
+                repository.saveBranchDefaults(
+                    current.copy(
+                        petugasNama = targetFormName,
+                        aoSignature = targetFormSig
+                    )
+                )
+            }
+
+            val missingMainName = cleanMainName.isBlank() && current.petugasNama.isNotBlank()
+            val missingMainSig = (signaturePath.isBlank() || !java.io.File(signaturePath).exists()) &&
+                current.aoSignature.isNotBlank()
+            if (missingMainName || missingMainSig) {
+                onFillMainAo(
+                    if (missingMainName) current.petugasNama else "",
+                    if (missingMainSig) current.aoSignature else ""
+                )
+            }
+        }
+    }
+
     fun setStampAoSignature(enabled: Boolean) {
         calibrationStore.setStampAoSignature(enabled)
         _stampAoSignature.value = enabled

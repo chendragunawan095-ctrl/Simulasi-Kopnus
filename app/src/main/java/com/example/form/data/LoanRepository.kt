@@ -24,6 +24,9 @@ class LoanRepository(private val dao: LoanDao) {
     fun observeBranchDefaults(): Flow<BranchDefaults> =
         dao.observeBranchDefaults().map { entity -> entity?.toDomain() ?: BranchDefaults() }
 
+    suspend fun getBranchDefaultsOnce(): BranchDefaults =
+        dao.getBranchDefaults()?.toDomain() ?: BranchDefaults()
+
     suspend fun saveApplication(
         existingId: String?,
         payload: Map<String, String>,

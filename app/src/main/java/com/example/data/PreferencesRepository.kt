@@ -49,6 +49,8 @@ class PreferencesRepository(private val context: Context) {
         )
     }
 
+    suspend fun getAoProfileOnce(): AoProfile = aoProfileFlow.first()
+
     val accountInfoFlow: Flow<LocalAccountInfo> = context.dataStore.data.map { prefs ->
         val user = prefs[Keys.AUTH_USER].orEmpty()
         val hash = prefs[Keys.AUTH_HASH].orEmpty()

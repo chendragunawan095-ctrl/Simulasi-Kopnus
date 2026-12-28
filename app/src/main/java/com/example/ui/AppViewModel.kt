@@ -410,6 +410,8 @@ class AppViewModel(
         emitMessage("Skenario ${scenario.tenorMonths} bulan dipilih.")
     }
 
+    suspend fun getAoProfileOnce(): AoProfile = prefsRepo.getAoProfileOnce()
+
     fun saveAoProfile(name: String, phone: String) {
         if (name.trim().isEmpty()) {
             emitMessage("Nama AO wajib diisi.")
@@ -420,21 +422,99 @@ class AppViewModel(
             _uiState.update { s ->
                 s.copy(form = s.form.copy(officerName = name.trim()))
             }
-            emitMessage("Profil AO berhasil disimpan.")
+            emitMessage("Profil AO disimpan & disinkronkan ke Formulir.")
         }
     }
 
     fun saveAoSignature(bitmap: Bitmap) {
         viewModelScope.launch {
-            val path = withContext(Dispatchers.IO) {
-                val file = File(appContext.filesDir, "ao_signature.png")
-                FileOutputStream(file).use { out ->
-                    bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
-                }
-                file.absolutePath
-            }
+            val path = withContext(Dispatchers.IO) { writeAoSignaturePng(bitmap) }
             prefsRepo.saveSignature(path, locked = true)
             emitMessage("Tanda tangan AO disimpan dan dikunci.")
+        }
+    }
+
+    /**
+     * Saves either a background-removed gallery PNG ("png:<base64>") or vector stroke signature
+     * from the shared SignatureSlotCard into the main AO PNG file and syncs to Pengaturan Cabang.
+     */
+    fun saveAoSignatureEncoded(encoded: String, onSynced: (String) -> Unit = {}) {
+        viewModelScope.launch {
+            if (encoded.isBlank()) {
+                withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
+                prefsRepo.saveSignature("", locked = false)
+                onSynced("")
+                emitMessage("Tanda tangan AO dihapus dari Pengaturan & Formulir.")
+                return@launch
+            }
+            val savedPath = withContext(Dispatchers.IO) {
+                val bmp = com.example.form.util.SignatureCodec.renderToBitmap(encoded)
+                    ?: return@withContext ""
+                val path = writeAoSignaturePng(bmp)
+                bmp.recycle()
+                path
+            }
+            if (savedPath.isBlank()) {
+                emitMessage("Gagal memproses tanda tangan. Silakan coba lagi.")
+                return@launch
+            }
+            prefsRepo.saveSignature(savedPath, locked = true)
+            onSynced(encoded)
+            emitMessage("Tanda tangan AO disimpan & disinkronkan ke Formulir.")
+        }
+    }
+
+    /**
+     * Mirrors AO name and signature saved inside Formulir -> Pengaturan Cabang back into
+     * the main Pengaturan profile (preserving Nomor HP AO).
+     */
+    fun syncAoFromForm(name: String, encodedSignature: String, previousFormSignature: String = "") {
+        viewModelScope.launch {
+            val current = prefsRepo.getAoProfileOnce()
+            val cleanName = name.trim()
+            if (cleanName.isNotBlank() && cleanName != current.name) {
+                prefsRepo.saveAoProfile(cleanName, current.phone)
+                _uiState.update { s ->
+                    s.copy(form = s.form.copy(officerName = cleanName))
+                }
+            }
+            if (encodedSignature == previousFormSignature) return@launch
+            if (encodedSignature.isBlank()) {
+                if (current.signaturePath.isNotBlank()) {
+                    withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
+                    prefsRepo.saveSignature("", locked = false)
+                }
+            } else {
+                val savedPath = withContext(Dispatchers.IO) {
+                    val bmp = com.example.form.util.SignatureCodec.renderToBitmap(encodedSignature)
+                        ?: return@withContext ""
+                    val path = writeAoSignaturePng(bmp)
+                    bmp.recycle()
+                    path
+                }
+                if (savedPath.isNotBlank()) {
+                    prefsRepo.saveSignature(savedPath, locked = true)
+                }
+            }
+        }
+    }
+
+    private fun writeAoSignaturePng(bitmap: Bitmap): String {
+        deleteAoSignatureFiles()
+        val file = File(appContext.filesDir, "ao_signature_${System.currentTimeMillis()}.png")
+        FileOutputStream(file).use { out ->
+            bitmap.compress(Bitmap.CompressFormat.PNG, 100, out)
+        }
+        return file.absolutePath
+    }
+
+    private fun deleteAoSignatureFiles() {
+        appContext.filesDir.listFiles()?.forEach { file ->
+            if (file.name == "ao_signature.png" ||
+                (file.name.startsWith("ao_signature_") && file.name.endsWith(".png"))
+            ) {
+                file.delete()
+            }
         }
     }
 
@@ -447,10 +527,7 @@ class AppViewModel(
 
     fun clearAoSignature() {
         viewModelScope.launch {
-            withContext(Dispatchers.IO) {
-                val file = File(appContext.filesDir, "ao_signature.png")
-                if (file.exists()) file.delete()
-            }
+            withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
             prefsRepo.saveSignature("", locked = false)
             emitMessage("Tanda tangan dihapus.")
         }

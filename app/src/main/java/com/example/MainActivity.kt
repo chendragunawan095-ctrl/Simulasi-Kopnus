@@ -175,6 +175,7 @@ private fun KopnusposApp(
     val coroutineScope = rememberCoroutineScope()
     val formVm = rememberKopnusFormViewModel()
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
+    val formBranchDefaults by formVm.branchDefaults.collectAsStateWithLifecycle()
     val savedFormCount = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items?.size ?: 0
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
     val appIdentity = remember(context) { AppUpdateChecker.getInstalledIdentity(context) }
@@ -283,6 +284,20 @@ private fun KopnusposApp(
     LaunchedEffect(viewModel) {
         viewModel.snackbar.collect { msg ->
             snackbarHostState.showSnackbar(msg)
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        val currentMainAo = viewModel.getAoProfileOnce()
+        formVm.syncInitialAoIfEmpty(
+            aoName = currentMainAo.name,
+            signaturePath = currentMainAo.signaturePath
+        ) { fillName, fillSig ->
+            viewModel.syncAoFromForm(
+                name = fillName,
+                encodedSignature = fillSig,
+                previousFormSignature = ""
+            )
         }
     }
 
@@ -512,6 +527,9 @@ private fun KopnusposApp(
                             onSubScreenChange = { formSubScreen = it },
                             onShowMessage = { msg ->
                                 coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
+                            },
+                            onAoDefaultsSaved = { aoName, aoSig, prevSig ->
+                                viewModel.syncAoFromForm(aoName, aoSig, prevSig)
                             }
                         )
                         AppTab.HISTORY -> HistoryScreen(
@@ -537,7 +555,18 @@ private fun KopnusposApp(
                             adminRatePercent = adminRatePercent,
                             savedSimCount = savedSimulations.size,
                             savedFormCount = savedFormCount,
-                            onSaveAoProfile = viewModel::saveAoProfile,
+                            onSaveAoProfile = { name, phone ->
+                                viewModel.saveAoProfile(name, phone)
+                                if (name.trim().isNotEmpty()) {
+                                    formVm.syncAoFromExternal(name = name)
+                                }
+                            },
+                            aoSignatureEncoded = formBranchDefaults.aoSignature,
+                            onSaveEncodedSignature = { encoded ->
+                                viewModel.saveAoSignatureEncoded(encoded) { synced ->
+                                    formVm.syncAoFromExternal(signature = synced)
+                                }
+                            },
                             onSaveSignature = viewModel::saveAoSignature,
                             onUnlockSignature = viewModel::unlockAoSignature,
                             onClearSignature = viewModel::clearAoSignature,

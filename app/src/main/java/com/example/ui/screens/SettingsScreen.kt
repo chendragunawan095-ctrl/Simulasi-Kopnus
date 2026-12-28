@@ -88,7 +88,7 @@ import com.example.domain.InstalledAppIdentity
 import com.example.domain.LoanCalculator
 import com.example.domain.LocalAccountInfo
 import com.example.domain.RemoteAppVersion
-import com.example.ui.components.SignaturePadCard
+import com.example.form.ui.components.SignatureSlotCard
 import com.example.ui.theme.JetBrainsMono
 import kotlinx.coroutines.launch
 
@@ -101,9 +101,11 @@ fun SettingsScreen(
     savedSimCount: Int = 0,
     savedFormCount: Int = 0,
     onSaveAoProfile: (String, String) -> Unit,
-    onSaveSignature: (Bitmap) -> Unit,
-    onUnlockSignature: () -> Unit,
-    onClearSignature: () -> Unit,
+    aoSignatureEncoded: String = "",
+    onSaveEncodedSignature: (String) -> Unit = {},
+    onSaveSignature: (Bitmap) -> Unit = {},
+    onUnlockSignature: () -> Unit = {},
+    onClearSignature: () -> Unit = {},
     onSaveAdminRatePercent: (Double) -> Unit,
     onOpenInsuranceMaster: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
@@ -221,19 +223,15 @@ fun SettingsScreen(
 
                         HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
 
-                        Text(
-                            text = "Tanda Tangan AO (ditampilkan pada laporan PDF)",
-                            style = MaterialTheme.typography.labelLarge
-                        )
-                        SignaturePadCard(
-                            signaturePath = aoProfile.signaturePath,
-                            isLocked = aoProfile.signatureLocked,
-                            onSaveSignature = onSaveSignature,
-                            onUnlock = onUnlockSignature,
-                            onClearSaved = onClearSignature
+                        SignatureSlotCard(
+                            label = "Tanda Tangan AO",
+                            subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
+                            encoded = aoSignatureEncoded,
+                            onSave = onSaveEncodedSignature,
+                            testTagPrefix = "main_ao_sig"
                         )
                         Text(
-                            text = "Gambar tanda tangan lokal, bukan tanda tangan elektronik tersertifikasi.",
+                            text = "Nama AO & Tanda Tangan AO otomatis sinkron dengan Pengaturan Cabang pada menu Formulir (ditampilkan pada laporan simulasi & berkas A4). Nomor HP AO tetap terpisah dari NIP / NIK AO.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

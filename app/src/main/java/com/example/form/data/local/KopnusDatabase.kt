@@ -70,6 +70,9 @@ interface LoanDao {
     @Query("SELECT * FROM branch_defaults WHERE id = 'branch' LIMIT 1")
     fun observeBranchDefaults(): Flow<BranchDefaultsEntity?>
 
+    @Query("SELECT * FROM branch_defaults WHERE id = 'branch' LIMIT 1")
+    suspend fun getBranchDefaults(): BranchDefaultsEntity?
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun saveBranchDefaults(entity: BranchDefaultsEntity)
 }

@@ -70,6 +70,7 @@ fun FormHostScreen(
     currentSubScreen: FormSubScreen,
     onSubScreenChange: (FormSubScreen) -> Unit,
     onShowMessage: (String) -> Unit,
+    onAoDefaultsSaved: (aoName: String, aoSignature: String, previousAoSignature: String) -> Unit = { _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -173,7 +174,11 @@ fun FormHostScreen(
                     onShareLayoutBackup = { vm.shareLayoutBackupFile(context) },
                     onImportLayoutBackup = { uri -> vm.importLayoutBackupFromUri(context, uri, regeneratePdf = false) },
                     onOpenAbout = { onSubScreenChange(FormSubScreen.ABOUT) },
-                    onSaveDefaults = vm::saveBranchDefaults,
+                    onSaveDefaults = { newDefaults ->
+                        val prevSig = branchDefaults.aoSignature
+                        vm.saveBranchDefaults(newDefaults)
+                        onAoDefaultsSaved(newDefaults.petugasNama, newDefaults.aoSignature, prevSig)
+                    },
                     stampAoSignature = stampAoSignature,
                     stampAdminSignature = stampAdminSignature,
                     stampKacabSignature = stampKacabSignature,

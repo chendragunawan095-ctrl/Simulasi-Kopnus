@@ -94,4 +94,28 @@ object SignatureCodec {
             canvas.drawPath(path, paint)
         }
     }
+
+    /**
+     * Render either a PNG-encoded signature or vector strokes into a transparent ARGB_8888 Bitmap
+     * for reuse across reports and local PNG exports.
+     */
+    fun renderToBitmap(encoded: String, width: Int = 600, height: Int = 220): Bitmap? {
+        if (encoded.isBlank()) return null
+        if (isImageSignature(encoded)) {
+            return decodeBitmap(encoded)
+        }
+        val strokes = decode(encoded)
+        if (strokes.isEmpty()) return null
+        val bmp = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(bmp)
+        val padX = width * 0.06f
+        val padY = height * 0.08f
+        drawSignature(
+            canvas = canvas,
+            encoded = encoded,
+            target = RectF(padX, padY, width - padX, height - padY),
+            strokeWidth = 5f
+        )
+        return bmp
+    }
 }

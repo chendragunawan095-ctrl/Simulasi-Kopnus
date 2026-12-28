@@ -15,6 +15,7 @@ import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 import kotlin.coroutines.coroutineContext
 
 data class DownloadProgress(
@@ -98,6 +99,8 @@ object AppUpdateInstaller {
     suspend fun downloadApk(
         context: Context,
         downloadUrl: String,
+        expectedSha256: String = "",
+        expectedSizeBytes: Long = 0L,
         onProgress: (DownloadProgress) -> Unit
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
         if (!AppUpdateChecker.isAllowedHttpsUrl(downloadUrl)) {
@@ -196,6 +199,17 @@ object AppUpdateInstaller {
                 return@withContext ApkDownloadResult.Error("File pembaruan tidak lengkap atau rusak.")
             }
 
+            if (expectedSizeBytes > 0L && tempFile.length() != expectedSizeBytes) {
+                tempFile.delete()
+                return@withContext ApkDownloadResult.Error("Ukuran file APK tidak sesuai. Silakan unduh ulang.")
+            }
+
+            val cleanExpectedHash = expectedSha256.trim().uppercase()
+            if (cleanExpectedHash.length == 64 && !verifyFileSha256(tempFile, cleanExpectedHash)) {
+                tempFile.delete()
+                return@withContext ApkDownloadResult.Error("Pemeriksaan keutuhan APK gagal. Silakan unduh ulang.")
+            }
+
             if (finalFile.exists()) finalFile.delete()
             if (!tempFile.renameTo(finalFile)) {
                 tempFile.copyTo(finalFile, overwrite = true)
@@ -209,6 +223,24 @@ object AppUpdateInstaller {
         } catch (_: Exception) {
             tempFile.delete()
             ApkDownloadResult.Error("Gagal mengunduh pembaruan. Silakan coba lagi.")
+        }
+    }
+
+    private fun verifyFileSha256(file: File, expectedUpperHex: String): Boolean {
+        return try {
+            val digest = MessageDigest.getInstance("SHA-256")
+            file.inputStream().use { input ->
+                val buffer = ByteArray(16 * 1024)
+                while (true) {
+                    val read = input.read(buffer)
+                    if (read == -1) break
+                    digest.update(buffer, 0, read)
+                }
+            }
+            val actualHex = digest.digest().joinToString("") { "%02X".format(it) }
+            actualHex == expectedUpperHex
+        } catch (_: Exception) {
+            false
         }
     }
 

@@ -129,17 +129,49 @@ jobs:
             cp app/build/outputs/apk/debug/app-debug.apk Kopnus-Credit-Assistant.apk
           fi
 
-      - name: Generate version metadata for in-app update checker
+      - name: Verify APK integrity and generate version metadata
         run: |
-          SHA256="$(keytool -printcert -jarfile Kopnus-Credit-Assistant.apk 2>/dev/null | awk -F'SHA256: ' '/SHA256:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' || true)"
-          echo "APK SHA-256: ${SHA256:-unavailable}"
+          set -euo pipefail
+          APK_FILE="Kopnus-Credit-Assistant.apk"
+          APK_SIZE="$(stat -c '%s' "${APK_FILE}")"
+          APK_SHA256="$(sha256sum "${APK_FILE}" | awk '{print toupper($1)}')"
+          echo "APK size: ${APK_SIZE} bytes"
+          echo "APK file SHA-256: ${APK_SHA256}"
+          unzip -tq "${APK_FILE}"
+
+          SDK_ROOT="${ANDROID_SDK_ROOT:-${ANDROID_HOME:-}}"
+          BUILD_TOOLS_DIR=""
+          if [ -n "${SDK_ROOT}" ] && [ -d "${SDK_ROOT}/build-tools" ]; then
+            BUILD_TOOLS_DIR="$(find "${SDK_ROOT}/build-tools" -maxdepth 1 -mindepth 1 -type d | sort -V | tail -n 1 || true)"
+          fi
+
+          SIGN_SHA256=""
+          if [ -n "${BUILD_TOOLS_DIR}" ] && [ -x "${BUILD_TOOLS_DIR}/zipalign" ]; then
+            "${BUILD_TOOLS_DIR}/zipalign" -c 4 "${APK_FILE}"
+            echo "zipalign OK"
+          fi
+          if [ -n "${BUILD_TOOLS_DIR}" ] && [ -x "${BUILD_TOOLS_DIR}/aapt2" ]; then
+            BADGING="$("${BUILD_TOOLS_DIR}/aapt2" dump badging "${APK_FILE}")"
+            echo "${BADGING}" | grep -E '^(package:|sdkVersion:|targetSdkVersion:)' || true
+          fi
+          if [ -n "${BUILD_TOOLS_DIR}" ] && [ -x "${BUILD_TOOLS_DIR}/apksigner" ]; then
+            APKSIGNER_OUT="$("${BUILD_TOOLS_DIR}/apksigner" verify --verbose --print-certs "${APK_FILE}")"
+            echo "${APKSIGNER_OUT}"
+            SIGN_SHA256="$(echo "${APKSIGNER_OUT}" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/ {gsub(/[[:space:]]/, "", $2); print toupper($2); exit}' || true)"
+          else
+            SIGN_SHA256="$(keytool -printcert -jarfile "${APK_FILE}" 2>/dev/null | awk -F'SHA256: ' '/SHA256:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' || true)"
+          fi
+
+          echo "Signing SHA-256: ${SIGN_SHA256:-unavailable}"
           cat <<EOF > version.json
           {
             "versionCode": ${{ steps.ver.outputs.code }},
             "versionName": "${{ steps.ver.outputs.name }}",
             "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Kopnus-Credit-Assistant.apk",
             "releasePageUrl": "https://github.com/${{ github.repository }}/releases/latest",
-            "signingSha256": "${SHA256}",
+            "signingSha256": "${SIGN_SHA256}",
+            "apkSha256": "${APK_SHA256}",
+            "apkSizeBytes": ${APK_SIZE},
             "notes": "Update langsung menimpa versi lama tanpa menghapus aplikasi sehingga seluruh data nasabah, simulasi, dan tanda tangan tetap aman."
           }
           EOF

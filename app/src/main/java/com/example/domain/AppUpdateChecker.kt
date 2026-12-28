@@ -17,7 +17,9 @@ data class AppUpdateInfo(
     val versionCode: Int,
     val versionName: String,
     val downloadUrl: String,
-    val notes: String = ""
+    val notes: String = "",
+    val apkSha256: String = "",
+    val apkSizeBytes: Long = 0L
 )
 
 sealed interface UpdateCheckResult {
@@ -115,6 +117,8 @@ object AppUpdateChecker {
         val latestName = json.optString("versionName", "").trim().ifBlank { "Terbaru" }
         val rawDownloadUrl = json.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
         val notes = json.optString("notes", "").trim()
+        val apkSha256 = json.optString("apkSha256", "").trim().uppercase()
+        val apkSizeBytes = json.optLong("apkSizeBytes", 0L).coerceAtLeast(0L)
 
         if (latestCode <= 0 || !isAllowedHttpsUrl(rawDownloadUrl)) {
             return UpdateCheckResult.Error("Informasi pembaruan tidak valid.")
@@ -126,7 +130,9 @@ object AppUpdateChecker {
                     versionCode = latestCode,
                     versionName = latestName,
                     downloadUrl = rawDownloadUrl,
-                    notes = notes
+                    notes = notes,
+                    apkSha256 = apkSha256,
+                    apkSizeBytes = apkSizeBytes
                 )
             )
         } else {

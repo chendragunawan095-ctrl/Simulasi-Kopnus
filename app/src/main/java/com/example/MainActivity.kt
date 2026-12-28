@@ -230,7 +230,9 @@ private fun KopnusposApp(
         updateDownloadJob = coroutineScope.launch {
             val result = AppUpdateInstaller.downloadApk(
                 context = context,
-                downloadUrl = info.downloadUrl
+                downloadUrl = info.downloadUrl,
+                expectedSha256 = info.apkSha256,
+                expectedSizeBytes = info.apkSizeBytes
             ) { progress ->
                 coroutineScope.launch {
                     if (updateState is AppUpdateUiState.Downloading) {

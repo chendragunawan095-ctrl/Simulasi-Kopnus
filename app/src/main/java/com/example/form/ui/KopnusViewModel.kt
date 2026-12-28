@@ -306,16 +306,20 @@ class KopnusViewModel(
      * Updates only AO name and/or AO signature in branch defaults (preserving NIP, Admin, CCO, Kacab, etc.).
      * Passing null leaves that field unchanged; passing empty string clears it.
      */
-    fun syncAoFromExternal(name: String? = null, signature: String? = null) {
+    fun syncAoFromExternal(name: String? = null, signature: String? = null, aoSigSize: Int? = null) {
         viewModelScope.launch {
             val current = withContext(Dispatchers.IO) { repository.getBranchDefaultsOnce() }
             val newName = name?.trim() ?: current.petugasNama
             val newSig = signature ?: current.aoSignature
-            if (newName == current.petugasNama && newSig == current.aoSignature) return@launch
+            val newSize = aoSigSize?.let { com.example.form.util.SignatureSizeHelper.clamp(it) } ?: current.aoSigSize
+            if (newName == current.petugasNama && newSig == current.aoSignature && newSize == current.aoSigSize) {
+                return@launch
+            }
             repository.saveBranchDefaults(
                 current.copy(
                     petugasNama = newName,
-                    aoSignature = newSig
+                    aoSignature = newSig,
+                    aoSigSize = newSize
                 )
             )
             // Keep open draft aligned only if it is currently empty or matching the old default
@@ -332,6 +336,12 @@ class KopnusViewModel(
                     val existingSig = updated[FormKeys.SIG_AO].orEmpty()
                     if (existingSig.isBlank() || existingSig == current.aoSignature) {
                         updated[FormKeys.SIG_AO] = newSig
+                    }
+                }
+                if (aoSigSize != null) {
+                    val existingSize = updated[FormKeys.SIG_AO_SIZE].orEmpty()
+                    if (existingSize.isBlank() || existingSize == current.aoSigSize.toString()) {
+                        updated[FormKeys.SIG_AO_SIZE] = newSize.toString()
                     }
                 }
                 st.copy(payload = updated)
@@ -452,6 +462,35 @@ class KopnusViewModel(
         }
     }
 
+    fun printApplicationPdf(context: Context, doc: LoanApplicationDoc) {
+        val codes = doc.selectedForms.ifEmpty { FormKeys.defaultSelectedForms(doc.payload) }
+        val orderedForms = KopnusFormType.entries.filter { it.code in codes }
+        val custName = doc.customerName.ifBlank { doc.payload[FormKeys.NAMA_LENGKAP].orEmpty().ifBlank { "KopnusForm" } }
+        _snackbarMessage.value = "Menyiapkan PDF formulir $custName..."
+        viewModelScope.launch {
+            val result = KopnusPdfEngine.generateMergedPdf(
+                context = context,
+                payload = doc.payload,
+                selectedForms = orderedForms,
+                calibration = calibrationStore,
+                fileNamePrefix = "Kopnuspos_$custName"
+            )
+            result.onSuccess { bundle ->
+                val allLandscape = bundle.pages.isNotEmpty() && bundle.pages.all { it.isLandscape }
+                val printFile = com.example.form.pdf.PdfPrintHelper.preparePrintPdf(context, bundle.file, allLandscape)
+                com.example.form.pdf.PdfPrintHelper.printA4Pdf(
+                    context = context,
+                    pdfFile = printFile,
+                    jobName = "Laporan_Formulir_${custName.uppercase()}",
+                    forceLandscape = allLandscape
+                )
+                repository.markPrinted(doc.id)
+            }.onFailure { err ->
+                _snackbarMessage.value = err.localizedMessage ?: "Gagal menyiapkan PDF formulir."
+            }
+        }
+    }
+
     fun markCurrentAsPrinted(appId: String?) {
         val id = appId ?: _editor.value.editingId ?: return
         viewModelScope.launch {
@@ -480,6 +519,9 @@ class KopnusViewModel(
                 if (defaults.aoSignature.isNotBlank()) put(FormKeys.SIG_AO, defaults.aoSignature)
                 if (defaults.adminSignature.isNotBlank()) put(FormKeys.SIG_ADMIN, defaults.adminSignature)
                 if (defaults.kacabSignature.isNotBlank()) put(FormKeys.SIG_KACAB, defaults.kacabSignature)
+                put(FormKeys.SIG_AO_SIZE, defaults.aoSigSize.toString())
+                put(FormKeys.SIG_ADMIN_SIZE, defaults.adminSigSize.toString())
+                put(FormKeys.SIG_KACAB_SIZE, defaults.kacabSigSize.toString())
             }
             st.copy(payload = updated, isDirty = true)
         }

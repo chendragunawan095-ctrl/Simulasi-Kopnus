@@ -51,7 +51,8 @@ fun rememberKopnusFormViewModel(): KopnusViewModel {
                     .addMigrations(
                         KopnusDatabase.MIGRATION_1_2,
                         KopnusDatabase.MIGRATION_2_3,
-                        KopnusDatabase.MIGRATION_3_4
+                        KopnusDatabase.MIGRATION_3_4,
+                        KopnusDatabase.MIGRATION_4_5
                     )
                     .build()
                 KopnusViewModel(
@@ -70,7 +71,7 @@ fun FormHostScreen(
     currentSubScreen: FormSubScreen,
     onSubScreenChange: (FormSubScreen) -> Unit,
     onShowMessage: (String) -> Unit,
-    onAoDefaultsSaved: (aoName: String, aoSignature: String, previousAoSignature: String) -> Unit = { _, _, _ -> },
+    onAoDefaultsSaved: (aoName: String, aoSignature: String, previousAoSignature: String, aoSigSize: Int) -> Unit = { _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -177,7 +178,12 @@ fun FormHostScreen(
                     onSaveDefaults = { newDefaults ->
                         val prevSig = branchDefaults.aoSignature
                         vm.saveBranchDefaults(newDefaults)
-                        onAoDefaultsSaved(newDefaults.petugasNama, newDefaults.aoSignature, prevSig)
+                        onAoDefaultsSaved(
+                            newDefaults.petugasNama,
+                            newDefaults.aoSignature,
+                            prevSig,
+                            newDefaults.aoSigSize
+                        )
                     },
                     stampAoSignature = stampAoSignature,
                     stampAdminSignature = stampAdminSignature,

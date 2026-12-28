@@ -117,10 +117,12 @@ fun SettingsScreen(
     var aoNama by remember { mutableStateOf(defaults.petugasNama) }
     var aoNik by remember { mutableStateOf(defaults.petugasNik) }
     var aoSignature by remember { mutableStateOf(defaults.aoSignature) }
+    var aoSigSize by remember { mutableStateOf(defaults.aoSigSize) }
     // 2. Admin
     var adminNama by remember { mutableStateOf(defaults.diperiksaOleh) }
     var adminNik by remember { mutableStateOf(defaults.adminNik) }
     var adminSignature by remember { mutableStateOf(defaults.adminSignature) }
+    var adminSigSize by remember { mutableStateOf(defaults.adminSigSize) }
     // 3. CCO (Mutasi)
     var ccoNama by remember { mutableStateOf(defaults.ccoNama) }
     var ccoNik by remember { mutableStateOf(defaults.ccoNik) }
@@ -130,6 +132,7 @@ fun SettingsScreen(
     var kacabJabatan by remember { mutableStateOf(defaults.mengetahuiJabatan.ifBlank { "Kepala Kantor Cabang" }) }
     var kacabNoRek by remember { mutableStateOf(defaults.kacabNoRek) }
     var kacabSignature by remember { mutableStateOf(defaults.kacabSignature) }
+    var kacabSigSize by remember { mutableStateOf(defaults.kacabSigSize) }
 
     LaunchedEffect(defaults) {
         kotaCabang = defaults.kotaCabang
@@ -137,9 +140,11 @@ fun SettingsScreen(
         aoNama = defaults.petugasNama
         aoNik = defaults.petugasNik
         aoSignature = defaults.aoSignature
+        aoSigSize = defaults.aoSigSize
         adminNama = defaults.diperiksaOleh
         adminNik = defaults.adminNik
         adminSignature = defaults.adminSignature
+        adminSigSize = defaults.adminSigSize
         ccoNama = defaults.ccoNama
         ccoNik = defaults.ccoNik
         kacabNama = defaults.mengetahuiNama.ifBlank { defaults.kacabNama }
@@ -147,6 +152,7 @@ fun SettingsScreen(
         kacabJabatan = defaults.mengetahuiJabatan.ifBlank { "Kepala Kantor Cabang" }
         kacabNoRek = defaults.kacabNoRek
         kacabSignature = defaults.kacabSignature
+        kacabSigSize = defaults.kacabSigSize
     }
 
     Scaffold(
@@ -254,7 +260,9 @@ fun SettingsScreen(
                             subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
                             encoded = aoSignature,
                             onSave = { aoSignature = it },
-                            testTagPrefix = "settings_ao_sig"
+                            testTagPrefix = "settings_ao_sig",
+                            sizeLevel = aoSigSize,
+                            onSizeLevelChange = { aoSigSize = it }
                         )
                     }
                 }
@@ -288,7 +296,9 @@ fun SettingsScreen(
                             subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
                             encoded = adminSignature,
                             onSave = { adminSignature = it },
-                            testTagPrefix = "settings_admin_sig"
+                            testTagPrefix = "settings_admin_sig",
+                            sizeLevel = adminSigSize,
+                            onSizeLevelChange = { adminSigSize = it }
                         )
                     }
                 }
@@ -360,7 +370,9 @@ fun SettingsScreen(
                             subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
                             encoded = kacabSignature,
                             onSave = { kacabSignature = it },
-                            testTagPrefix = "settings_kacab_sig"
+                            testTagPrefix = "settings_kacab_sig",
+                            sizeLevel = kacabSigSize,
+                            onSizeLevelChange = { kacabSigSize = it }
                         )
                     }
                 }
@@ -385,7 +397,10 @@ fun SettingsScreen(
                                     kacabNoRek = kacabNoRek,
                                     aoSignature = aoSignature,
                                     adminSignature = adminSignature,
-                                    kacabSignature = kacabSignature
+                                    kacabSignature = kacabSignature,
+                                    aoSigSize = aoSigSize,
+                                    adminSigSize = adminSigSize,
+                                    kacabSigSize = kacabSigSize
                                 )
                             )
                         },

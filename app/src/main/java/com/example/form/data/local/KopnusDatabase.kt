@@ -47,6 +47,9 @@ data class BranchDefaultsEntity(
     val aoSignature: String = "",
     val adminSignature: String = "",
     val kacabSignature: String = "",
+    val aoSigSize: Int = 0,
+    val adminSigSize: Int = 0,
+    val kacabSigSize: Int = 0,
     val updatedAtMillis: Long = System.currentTimeMillis()
 )
 
@@ -79,7 +82,7 @@ interface LoanDao {
 
 @Database(
     entities = [LoanApplicationEntity::class, BranchDefaultsEntity::class],
-    version = 4,
+    version = 5,
     exportSchema = false
 )
 abstract class KopnusDatabase : RoomDatabase() {
@@ -105,6 +108,14 @@ abstract class KopnusDatabase : RoomDatabase() {
                 db.execSQL("ALTER TABLE branch_defaults ADD COLUMN aoSignature TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE branch_defaults ADD COLUMN adminSignature TEXT NOT NULL DEFAULT ''")
                 db.execSQL("ALTER TABLE branch_defaults ADD COLUMN kacabSignature TEXT NOT NULL DEFAULT ''")
+            }
+        }
+
+        val MIGRATION_4_5 = object : Migration(4, 5) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE branch_defaults ADD COLUMN aoSigSize INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE branch_defaults ADD COLUMN adminSigSize INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE branch_defaults ADD COLUMN kacabSigSize INTEGER NOT NULL DEFAULT 0")
             }
         }
     }

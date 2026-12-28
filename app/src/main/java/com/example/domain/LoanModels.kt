@@ -145,7 +145,8 @@ data class AoProfile(
     val name: String = "",
     val phone: String = "",
     val signaturePath: String = "",
-    val signatureLocked: Boolean = false
+    val signatureLocked: Boolean = false,
+    val signatureSizeLevel: Int = 0
 )
 
 data class LocalAccountInfo(

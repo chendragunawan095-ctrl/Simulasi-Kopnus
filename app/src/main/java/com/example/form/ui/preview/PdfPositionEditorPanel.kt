@@ -85,6 +85,7 @@ import com.example.form.ui.theme.KopnusNavyContainer
 import com.example.form.ui.theme.PosOrange
 import com.example.form.ui.theme.PosOrangeContainer
 import com.example.form.ui.theme.PosOrangeDark
+import com.example.form.util.SignatureSizeHelper
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.roundToInt
@@ -628,6 +629,8 @@ fun PdfPositionControlPanel(
                             }.joinToString(" ")
                             val stylePart = if (styleSuffix.isNotEmpty()) " • $styleSuffix" else ""
                             " • Font: ${formatPt(selectedElement.baseSizePt * selectedAdj.sizeScale)}$stylePart"
+                        } else if (selectedElement.kind == DrawnElementKind.SIGNATURE) {
+                            " • Ukuran: ${SignatureSizeHelper.formatLevel(SignatureSizeHelper.scaleToLevel(selectedAdj.sizeScale))}"
                         } else ""
                         Text(
                             text = "X: $dxMm • Y: $dyMm$ptSummary",
@@ -1043,6 +1046,99 @@ fun PdfPositionControlPanel(
                                         .weight(1f)
                                         .testTag("font_style_italic_chip")
                                 )
+                            }
+                        } else if (selectedElement.kind == DrawnElementKind.SIGNATURE) {
+                            val currentLevel = SignatureSizeHelper.scaleToLevel(selectedAdj.sizeScale)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(2.dp)
+                            ) {
+                                Text(
+                                    text = "Ukuran",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KopnusNavy,
+                                    maxLines = 1,
+                                    modifier = Modifier.width(46.dp)
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val nextLevel = SignatureSizeHelper.clamp(currentLevel - 1)
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = SignatureSizeHelper.levelToScale(nextLevel))
+                                        )
+                                    },
+                                    enabled = currentLevel > SignatureSizeHelper.MIN_LEVEL,
+                                    modifier = Modifier.testTag("sig_size_decrease_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Perkecil ukuran tanda tangan",
+                                        tint = KopnusNavy,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Slider(
+                                    value = currentLevel.toFloat(),
+                                    onValueChange = { newVal ->
+                                        val lvl = SignatureSizeHelper.clamp(newVal.roundToInt())
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = SignatureSizeHelper.levelToScale(lvl))
+                                        )
+                                    },
+                                    valueRange = SignatureSizeHelper.MIN_LEVEL.toFloat()..SignatureSizeHelper.MAX_LEVEL.toFloat(),
+                                    steps = SignatureSizeHelper.MAX_LEVEL - SignatureSizeHelper.MIN_LEVEL - 1,
+                                    colors = SliderDefaults.colors(
+                                        thumbColor = PosOrange,
+                                        activeTrackColor = PosOrange
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .testTag("sig_size_slider")
+                                )
+                                IconButton(
+                                    onClick = {
+                                        val nextLevel = SignatureSizeHelper.clamp(currentLevel + 1)
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = SignatureSizeHelper.levelToScale(nextLevel))
+                                        )
+                                    },
+                                    enabled = currentLevel < SignatureSizeHelper.MAX_LEVEL,
+                                    modifier = Modifier.testTag("sig_size_increase_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Perbesar ukuran tanda tangan",
+                                        tint = KopnusNavy,
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = {
+                                        onUpdateAdjustment(
+                                            selectedElement.key,
+                                            selectedAdj.copy(sizeScale = SignatureSizeHelper.levelToScale(SignatureSizeHelper.DEFAULT_LEVEL))
+                                        )
+                                    },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (currentLevel == 0) KopnusNavyContainer.copy(alpha = 0.4f) else PosOrangeContainer,
+                                    modifier = Modifier.testTag("sig_size_reset_value")
+                                ) {
+                                    Text(
+                                        text = SignatureSizeHelper.formatLevel(currentLevel),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Bold,
+                                        color = if (currentLevel == 0) KopnusNavy else PosOrangeDark,
+                                        textAlign = TextAlign.Center,
+                                        maxLines = 1,
+                                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 6.dp)
+                                    )
+                                }
                             }
                         } else {
                             Row(

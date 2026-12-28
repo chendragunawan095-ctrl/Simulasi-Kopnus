@@ -1,15 +1,15 @@
 package com.example.ui.screens
 
-import android.graphics.BitmapFactory
 import androidx.compose.foundation.BorderStroke
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -18,125 +18,145 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.BookmarkAdd
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
-import androidx.compose.material.icons.rounded.PictureAsPdf
+import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
-import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.asImageBitmap
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
-import androidx.compose.ui.text.font.FontStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
-import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import com.example.R
-import com.example.data.PdfAndQrExporter
 import com.example.domain.AoProfile
 import com.example.domain.LoanCalculator
+import com.example.domain.SavedSimulation
 import com.example.domain.SimulationResult
+import com.example.form.model.ApplicationStatus
+import com.example.form.model.LoanApplicationDoc
+import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
 import com.example.ui.theme.KopOrange
 import com.example.ui.theme.KopOrangeGlow
-import com.example.ui.theme.KopPlatinum
-import com.example.ui.theme.KopPlatinumContainer
-import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
+import java.util.Locale
 
+private enum class ReportFilter(val label: String) {
+    ALL("Semua"),
+    SIMULATION("Simulasi"),
+    FORM("Formulir")
+}
+
+private sealed interface UnifiedReportItem {
+    val sortTimeMillis: Long
+    val searchKey: String
+    val key: String
+
+    data class SimulationItem(val saved: SavedSimulation) : UnifiedReportItem {
+        override val sortTimeMillis: Long get() = saved.createdAt
+        override val searchKey: String
+            get() = "${saved.result.customerName} ${saved.result.nopen} laporan simulasi".lowercase()
+        override val key: String get() = "sim_${saved.id}"
+    }
+
+    data class FormItem(val doc: LoanApplicationDoc) : UnifiedReportItem {
+        override val sortTimeMillis: Long
+            get() = if (doc.updatedAtMillis > 0L) doc.updatedAtMillis else doc.createdAtMillis
+        override val searchKey: String
+            get() = "${doc.customerName} ${doc.nopen} ${doc.nik} laporan formulir".lowercase()
+        override val key: String get() = "form_${doc.id}"
+    }
+}
+
+/**
+ * Tab "Laporan" = Pusat Dokumen & Cetak PDF.
+ * Displays ALL saved reports in one clearly labeled list:
+ *  - "Laporan Simulasi — <Nama Nasabah>"
+ *  - "Laporan Formulir — <Nama Nasabah>"
+ * plus the active/newly calculated simulation card when available.
+ */
 @Composable
 fun ReportScreen(
     result: SimulationResult?,
     aoProfile: AoProfile,
+    savedSimulations: List<SavedSimulation> = emptyList(),
+    savedForms: List<LoanApplicationDoc> = emptyList(),
     isExportingPdf: Boolean,
     onGoToCalculator: () -> Unit,
     onSave: () -> Unit,
+    onPreviewSimulationPdf: (SimulationResult) -> Unit = {},
+    onPrintSimulationPdf: (SimulationResult) -> Unit = {},
     onSavePdf: () -> Unit,
     onSharePdf: () -> Unit,
     onShareWhatsApp: () -> Unit,
     onContinueToForm: () -> Unit = {},
+    onDeleteSimulation: (Long) -> Unit = {},
+    onPreviewFormPdf: (LoanApplicationDoc) -> Unit = {},
+    onPrintFormPdf: (LoanApplicationDoc) -> Unit = {},
+    onEditForm: (LoanApplicationDoc) -> Unit = {},
+    onDeleteForm: (String) -> Unit = {},
     modifier: Modifier = Modifier
 ) {
-    if (result == null) {
-        Box(
-            modifier = modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            contentAlignment = Alignment.Center
-        ) {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.widthIn(max = 360.dp)
-            ) {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.primaryContainer,
-                    modifier = Modifier.size(72.dp)
-                ) {
-                    Box(contentAlignment = Alignment.Center) {
-                        Icon(
-                            imageVector = Icons.Rounded.Description,
-                            contentDescription = null,
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(36.dp)
-                        )
-                    }
-                }
-                Text(
-                    text = "Belum Ada Laporan",
-                    style = MaterialTheme.typography.headlineSmall,
-                    color = MaterialTheme.colorScheme.onBackground
-                )
-                Text(
-                    text = "Isi data pemohon dan nominal pinjaman di tab Simulasi, lalu tekan Hitung Simulasi untuk melihat pratinjau laporan resmi.",
-                    style = MaterialTheme.typography.bodyMedium,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    textAlign = TextAlign.Center
-                )
-                Button(
-                    onClick = onGoToCalculator,
-                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                    modifier = Modifier.testTag("empty_report_cta_button")
-                ) {
-                    Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
-                    Spacer(Modifier.width(8.dp))
-                    Text("Buka Kalkulator")
-                }
-            }
-        }
-        return
+    var query by remember { mutableStateOf("") }
+    var filter by remember { mutableStateOf(ReportFilter.ALL) }
+    var pendingDeleteSim by remember { mutableStateOf<SavedSimulation?>(null) }
+    var pendingDeleteForm by remember { mutableStateOf<LoanApplicationDoc?>(null) }
+
+    val allItems = remember(savedSimulations, savedForms) {
+        val list = ArrayList<UnifiedReportItem>(savedSimulations.size + savedForms.size)
+        savedSimulations.forEach { list.add(UnifiedReportItem.SimulationItem(it)) }
+        savedForms.forEach { list.add(UnifiedReportItem.FormItem(it)) }
+        list.sortedByDescending { it.sortTimeMillis }
     }
 
-    val qrBitmap = remember(result) {
-        PdfAndQrExporter.generateQrBitmap(LoanCalculator.buildQrPayload(result), 260)
+    val filteredItems = remember(allItems, query, filter) {
+        val q = query.trim().lowercase()
+        allItems.filter { item ->
+            val matchType = when (filter) {
+                ReportFilter.ALL -> true
+                ReportFilter.SIMULATION -> item is UnifiedReportItem.SimulationItem
+                ReportFilter.FORM -> item is UnifiedReportItem.FormItem
+            }
+            val matchQuery = q.isEmpty() || item.searchKey.contains(q)
+            matchType && matchQuery
+        }
     }
-    val signatureBitmap = remember(aoProfile.signaturePath) {
-        if (aoProfile.signaturePath.isNotBlank() && File(aoProfile.signaturePath).exists()) {
-            BitmapFactory.decodeFile(aoProfile.signaturePath)
-        } else null
+
+    val dateFormatter = remember {
+        SimpleDateFormat("d MMM yyyy • HH:mm", Locale.forLanguageTag("id-ID"))
     }
 
     Box(modifier = modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
@@ -147,523 +167,715 @@ fun ReportScreen(
             contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            // Executive Summary Highlight Banner (stays separate from official white printout)
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = KopNavy,
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Box(
+            // Active / Newly Calculated Simulation Card (quick preview, print, save, continue to form)
+            if (result != null) {
+                item(key = "active_simulation_card") {
+                    ActiveSimulationReportCard(
+                        result = result,
+                        isExportingPdf = isExportingPdf,
+                        onPreviewPdf = { onPreviewSimulationPdf(result) },
+                        onPrintPdf = { onPrintSimulationPdf(result) },
+                        onSaveToList = onSave,
+                        onSharePdf = onSharePdf,
+                        onShareWhatsApp = onShareWhatsApp,
+                        onContinueToForm = onContinueToForm
+                    )
+                }
+            }
+
+            // Search & Filter Controls
+            item(key = "report_filter_bar") {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = query,
+                        onValueChange = { query = it },
+                        placeholder = { Text("Cari laporan atau nama nasabah...") },
+                        leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
+                        singleLine = true,
+                        shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.linearGradient(
-                                    colors = listOf(KopNavyDark, KopNavy, KopNavyRoyal)
-                                )
-                            )
+                            .testTag("reports_search_input")
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val allCount = savedSimulations.size + savedForms.size
+                        ReportFilterChip(
+                            label = "Semua ($allCount)",
+                            selected = filter == ReportFilter.ALL,
+                            onClick = { filter = ReportFilter.ALL },
+                            testTag = "report_filter_all"
+                        )
+                        ReportFilterChip(
+                            label = "Simulasi (${savedSimulations.size})",
+                            selected = filter == ReportFilter.SIMULATION,
+                            onClick = { filter = ReportFilter.SIMULATION },
+                            testTag = "report_filter_simulation"
+                        )
+                        ReportFilterChip(
+                            label = "Formulir (${savedForms.size})",
+                            selected = filter == ReportFilter.FORM,
+                            onClick = { filter = ReportFilter.FORM },
+                            testTag = "report_filter_form"
+                        )
+                    }
+                }
+            }
+
+            if (filteredItems.isEmpty()) {
+                item(key = "empty_reports_state") {
+                    Surface(
+                        shape = RoundedCornerShape(20.dp),
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+                        modifier = Modifier.fillMaxWidth()
                     ) {
                         Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 18.dp, vertical = 14.dp),
-                            verticalArrangement = Arrangement.spacedBy(10.dp)
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(10.dp),
+                            modifier = Modifier.padding(horizontal = 20.dp, vertical = 28.dp)
                         ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween,
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Column {
-                                    Text(
-                                        text = "ESTIMASI TERIMA BERSIH",
-                                        style = MaterialTheme.typography.labelSmall,
-                                        color = Color.White.copy(alpha = 0.72f)
-                                    )
-                                    Text(
-                                        text = LoanCalculator.formatRupiahWithPrefix(result.netDisbursement),
-                                        style = MaterialTheme.typography.headlineSmall,
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.ExtraBold,
-                                        color = KopOrangeGlow
-                                    )
-                                }
-                                Surface(
-                                    color = if (result.isPlatinumPlus) KopPlatinumContainer else Color.White.copy(alpha = 0.14f),
-                                    shape = RoundedCornerShape(999.dp)
-                                ) {
-                                    Text(
-                                        text = if (result.isPlatinumPlus) "Platinum+" else result.pensionType.shortLabel,
-                                        style = MaterialTheme.typography.labelSmall,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (result.isPlatinumPlus) KopPlatinum else Color.White,
-                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
-                                    )
-                                }
-                            }
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(1.dp)
-                                    .background(Color.White.copy(alpha = 0.14f))
-                            )
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Column {
-                                    Text("ANGSURAN / BLN", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
-                                    Text(
-                                        LoanCalculator.formatRupiahWithPrefix(result.installment),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color.White
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.End) {
-                                    Text("SISA GAJI", style = MaterialTheme.typography.labelSmall, color = Color.White.copy(alpha = 0.65f))
-                                    Text(
-                                        LoanCalculator.formatRupiahWithPrefix(result.remainingSalary),
-                                        style = MaterialTheme.typography.labelLarge,
-                                        fontFamily = JetBrainsMono,
-                                        fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF8FF5C5)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-
-            // Action Toolbar
-            item {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        Button(
-                            onClick = onSavePdf,
-                            enabled = !isExportingPdf,
-                            colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1.2f)
-                                .height(48.dp)
-                                .testTag("save_pdf_button")
-                        ) {
-                            if (isExportingPdf) {
-                                CircularProgressIndicator(
-                                    strokeWidth = 2.dp,
-                                    color = Color.White,
-                                    modifier = Modifier.size(18.dp)
-                                )
-                            } else {
-                                Icon(Icons.Rounded.PictureAsPdf, contentDescription = null, modifier = Modifier.size(18.dp))
-                                Spacer(Modifier.width(6.dp))
-                                Text("Simpan PDF", maxLines = 1)
-                            }
-                        }
-                        Button(
-                            onClick = onSharePdf,
-                            enabled = !isExportingPdf,
-                            colors = ButtonDefaults.buttonColors(containerColor = KopNavy),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("share_pdf_button")
-                        ) {
-                            Icon(Icons.Rounded.Share, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Share PDF", color = Color.White, maxLines = 1)
-                        }
-                    }
-                    Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = onSave,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("save_simulation_button")
-                        ) {
-                            Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(18.dp))
-                            Spacer(Modifier.width(6.dp))
-                            Text("Simpan Riwayat", maxLines = 1)
-                        }
-                        OutlinedButton(
-                            onClick = onShareWhatsApp,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .height(48.dp)
-                                .testTag("share_whatsapp_button")
-                        ) {
-                            Text("Kirim WhatsApp", maxLines = 1)
-                        }
-                    }
-                    Button(
-                        onClick = onContinueToForm,
-                        colors = ButtonDefaults.buttonColors(
-                            containerColor = KopNavyDark,
-                            contentColor = Color.White
-                        ),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .height(48.dp)
-                            .testTag("continue_to_form_button")
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.Assignment,
-                            contentDescription = null,
-                            tint = KopOrangeGlow,
-                            modifier = Modifier.size(18.dp)
-                        )
-                        Spacer(Modifier.width(8.dp))
-                        Text(
-                            text = "Lanjut ke Formulir Pengajuan (14 PDF)",
-                            fontWeight = FontWeight.Bold,
-                            maxLines = 1
-                        )
-                    }
-                }
-            }
-
-            // Crisp White Paper-Style Report Sheet
-            item {
-                Surface(
-                    shape = RoundedCornerShape(12.dp),
-                    color = Color.White,
-                    border = BorderStroke(1.2.dp, KopNavy),
-                    shadowElevation = 4.dp,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        modifier = Modifier.padding(18.dp),
-                        verticalArrangement = Arrangement.spacedBy(4.dp)
-                    ) {
-                        // Header
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Image(
-                                painter = painterResource(id = R.drawable.logo_kopnuspos),
-                                contentDescription = "Logo Kopnuspos",
-                                contentScale = ContentScale.Fit,
-                                modifier = Modifier
-                                    .weight(1.2f)
-                                    .height(34.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Column(
-                                horizontalAlignment = Alignment.End,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = "SIMULASI KREDIT",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.ExtraBold,
-                                    color = KopNavy
-                                )
-                                Text(
-                                    text = LoanCalculator.formatDateDisplay(result.printDateIso).uppercase(),
-                                    fontSize = 11.sp,
-                                    fontStyle = FontStyle.Italic,
-                                    color = Color(0xFF4F5D73),
-                                    textAlign = TextAlign.End
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(6.dp))
-                        Box(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(3.dp)
-                                .background(KopOrange)
-                        )
-                        Spacer(Modifier.height(8.dp))
-
-                        if (result.isPlatinumPlus) {
                             Surface(
-                                color = KopPlatinumContainer,
-                                shape = RoundedCornerShape(6.dp),
-                                modifier = Modifier.padding(bottom = 6.dp)
+                                shape = RoundedCornerShape(18.dp),
+                                color = MaterialTheme.colorScheme.primaryContainer,
+                                modifier = Modifier.size(64.dp)
                             ) {
-                                Text(
-                                    text = "PLATINUM PLUS • USIA MASUK ≥ 77 / BATAS 83 TAHUN",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = KopPlatinum,
-                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
-                                )
+                                Box(contentAlignment = Alignment.Center) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Description,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.primary,
+                                        modifier = Modifier.size(32.dp)
+                                    )
+                                }
                             }
-                        }
-
-                        ReportRow("Kode Petugas", result.officerName.ifBlank { "-" })
-                        ReportRow("Nama Pensiunan", result.customerName.ifBlank { "-" }, bold = true)
-                        ReportRow("Nopen", result.nopen.ifBlank { "-" }, mono = true)
-                        ReportRow("Kantor Bayar", result.office.ifBlank { "-" })
-                        ReportRow("Jenis Pensiun", result.pensionType.label)
-                        ReportRow("Usia", result.ageText)
-                        ReportRow("Gaji Bersih", LoanCalculator.formatRupiahWithPrefix(result.salary), mono = true)
-                        ReportRow("Plafond Pinjaman", LoanCalculator.formatRupiahWithPrefix(result.plafond), bold = true, mono = true)
-                        ReportRow("Jangka Waktu", "${result.tenorMonths} bulan (${LoanCalculator.formatRate(result.interestRatePercent)}%/bln)")
-
-                        Spacer(Modifier.height(8.dp))
-                        Surface(
-                            color = Color(0xFFE4ECF8),
-                            shape = RoundedCornerShape(4.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
                             Text(
-                                text = "POTONGAN BIAYA",
-                                fontSize = 12.sp,
+                                text = if (allItems.isEmpty()) "Belum Ada Laporan Tersimpan" else "Laporan Tidak Ditemukan",
+                                style = MaterialTheme.typography.titleMedium,
                                 fontWeight = FontWeight.Bold,
-                                color = KopNavy,
-                                textDecoration = TextDecoration.Underline,
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 4.dp)
-                            )
-                        }
-                        Spacer(Modifier.height(2.dp))
-
-                        val blockText = if (result.blockAmount == null) {
-                            "Rp 0 (dikosongkan)"
-                        } else {
-                            LoanCalculator.formatRupiahWithPrefix(result.blockAmount)
-                        }
-                        ReportRow("Blokir 3× Angsuran", blockText, mono = true)
-                        ReportRow("Take Over", LoanCalculator.formatRupiahWithPrefix(result.takeover), mono = true)
-                        ReportRow(
-                            "Asuransi (${LoanCalculator.formatRate(result.insuranceRatePercent)}%)",
-                            LoanCalculator.formatRupiahWithPrefix(result.insuranceAmount),
-                            mono = true
-                        )
-                        ReportRow(
-                            "Administrasi (${LoanCalculator.formatAdminRate(result.adminRatePercent)}%)",
-                            LoanCalculator.formatRupiahWithPrefix(result.adminAmount),
-                            mono = true
-                        )
-                        ReportRow("Materai", LoanCalculator.formatRupiahWithPrefix(result.stampAmount), mono = true)
-
-                        HorizontalDivider(color = KopNavy, thickness = 1.2.dp, modifier = Modifier.padding(vertical = 4.dp))
-                        ReportRow(
-                            "Total Potongan",
-                            LoanCalculator.formatRupiahWithPrefix(result.totalDeductions),
-                            bold = true,
-                            mono = true
-                        )
-                        HorizontalDivider(color = KopNavy, thickness = 1.2.dp, modifier = Modifier.padding(vertical = 4.dp))
-
-                        Spacer(Modifier.height(6.dp))
-                        Surface(
-                            color = Color(0xFFFFF3E8),
-                            shape = RoundedCornerShape(8.dp),
-                            border = BorderStroke(1.dp, KopOrange.copy(alpha = 0.6f)),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                ReportRow(
-                                    "Terima Bersih",
-                                    LoanCalculator.formatRupiahWithPrefix(result.netDisbursement),
-                                    bold = true,
-                                    mono = true,
-                                    valueColor = Color(0xFF9D420B)
-                                )
-                                ReportRow(
-                                    "Angsuran / Bulan",
-                                    LoanCalculator.formatRupiahWithPrefix(result.installment),
-                                    bold = true,
-                                    mono = true
-                                )
-                                ReportRow(
-                                    "Sisa Gaji",
-                                    LoanCalculator.formatRupiahWithPrefix(result.remainingSalary),
-                                    bold = true,
-                                    mono = true,
-                                    valueColor = Color(0xFF0E7A4B)
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(10.dp))
-                        // Official Notes
-                        Surface(
-                            color = Color(0xFFF8FAFC),
-                            border = BorderStroke(0.8.dp, Color(0xFF334155)),
-                            shape = RoundedCornerShape(6.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(10.dp),
-                                verticalArrangement = Arrangement.spacedBy(3.dp)
-                            ) {
-                                Text(
-                                    text = "KETERANGAN:",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontStyle = FontStyle.Italic,
-                                    color = Color(0xFF1E293B)
-                                )
-                                LoanCalculator.REPORT_NOTES.forEach { line ->
-                                    Text(
-                                        text = line.uppercase(),
-                                        fontSize = 10.sp,
-                                        lineHeight = 14.sp,
-                                        fontStyle = FontStyle.Italic,
-                                        color = Color(0xFF334155)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(Modifier.height(16.dp))
-                        // Signatures
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = "NASABAH / DEBITUR",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = KopNavy
-                                )
-                                Spacer(Modifier.height(48.dp))
-                                Text(
-                                    text = result.customerName.ifBlank { "(................)" }.uppercase(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textDecoration = TextDecoration.Underline,
-                                    color = Color(0xFF111827),
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "HP: ${result.phone.ifBlank { "-" }.uppercase()}",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF475569)
-                                )
-                            }
-                            Column(
-                                horizontalAlignment = Alignment.CenterHorizontally,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Text(
-                                    text = "PETUGAS / KREDITUR",
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = KopNavy
-                                )
-                                if (signatureBitmap != null) {
-                                    Image(
-                                        bitmap = signatureBitmap.asImageBitmap(),
-                                        contentDescription = "Tanda tangan AO",
-                                        contentScale = ContentScale.Fit,
-                                        modifier = Modifier
-                                            .height(44.dp)
-                                            .fillMaxWidth(0.8f)
-                                            .padding(vertical = 4.dp)
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                } else {
-                                    Spacer(Modifier.height(48.dp))
-                                }
-                                Text(
-                                    text = result.officerName.ifBlank { "(................)" }.uppercase(),
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    textDecoration = TextDecoration.Underline,
-                                    color = Color(0xFF111827),
-                                    textAlign = TextAlign.Center
-                                )
-                                Text(
-                                    text = "HP: ${aoProfile.phone.ifBlank { "-" }.uppercase()}",
-                                    fontSize = 10.sp,
-                                    color = Color(0xFF475569)
-                                )
-                            }
-                        }
-
-                        Spacer(Modifier.height(14.dp))
-                        // QR Reference Row
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Image(
-                                bitmap = qrBitmap.asImageBitmap(),
-                                contentDescription = "QR ringkasan simulasi lokal",
-                                modifier = Modifier.size(72.dp)
+                                textAlign = TextAlign.Center
                             )
                             Text(
-                                text = "REFERENSI SIMULASI LOKAL — BUKAN VERIFIKASI ONLINE.\nPASTIKAN HASIL AKHIR DIVERIFIKASI DENGAN KETENTUAN RESMI KOPNUSPOS.",
-                                fontSize = 10.sp,
-                                lineHeight = 14.sp,
-                                color = Color(0xFF475569)
+                                text = if (allItems.isEmpty()) {
+                                    "Simpan hasil dari tab Simulasi atau buat berkas di tab Formulir. Semua Laporan Simulasi dan Laporan Formulir akan tampil rapi di sini untuk pratinjau & cetak PDF."
+                                } else {
+                                    "Tidak ada laporan yang cocok dengan filter atau kata kunci pencarian saat ini."
+                                },
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                textAlign = TextAlign.Center
+                            )
+                            if (allItems.isEmpty()) {
+                                Button(
+                                    onClick = onGoToCalculator,
+                                    colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .height(48.dp)
+                                        .testTag("empty_report_cta_button")
+                                ) {
+                                    Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(18.dp))
+                                    Spacer(Modifier.width(8.dp))
+                                    Text("Buat Simulasi")
+                                }
+                            }
+                        }
+                    }
+                }
+            } else {
+                item(key = "report_list_caption") {
+                    Text(
+                        text = "DAFTAR LAPORAN TERSIMPAN (${filteredItems.size})",
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(top = 2.dp, start = 2.dp)
+                    )
+                }
+
+                items(filteredItems, key = { it.key }) { item ->
+                    when (item) {
+                        is UnifiedReportItem.SimulationItem -> {
+                            SavedSimulationReportCard(
+                                saved = item.saved,
+                                formattedDate = dateFormatter.format(Date(item.saved.createdAt)),
+                                isExportingPdf = isExportingPdf,
+                                onPreviewPdf = { onPreviewSimulationPdf(item.saved.result) },
+                                onPrintPdf = { onPrintSimulationPdf(item.saved.result) },
+                                onDelete = { pendingDeleteSim = item.saved }
+                            )
+                        }
+                        is UnifiedReportItem.FormItem -> {
+                            SavedFormReportCard(
+                                doc = item.doc,
+                                formattedDate = dateFormatter.format(Date(item.sortTimeMillis.coerceAtLeast(1L))),
+                                onPreviewPdf = { onPreviewFormPdf(item.doc) },
+                                onPrintPdf = { onPrintFormPdf(item.doc) },
+                                onEdit = { onEditForm(item.doc) },
+                                onDelete = { pendingDeleteForm = item.doc }
                             )
                         }
                     }
                 }
-                Spacer(Modifier.height(16.dp))
+            }
+        }
+    }
+
+    pendingDeleteSim?.let { target ->
+        ConfirmActionDialog(
+            title = "Hapus Laporan Simulasi?",
+            message = "Laporan Simulasi atas nama ${target.result.customerName.ifBlank { "(Tanpa Nama)" }} akan dihapus permanen.",
+            confirmLabel = "Hapus",
+            isDestructive = true,
+            onConfirm = {
+                onDeleteSimulation(target.id)
+                pendingDeleteSim = null
+            },
+            onDismiss = { pendingDeleteSim = null }
+        )
+    }
+
+    pendingDeleteForm?.let { target ->
+        ConfirmActionDialog(
+            title = "Hapus Laporan Formulir?",
+            message = "Laporan Formulir atas nama ${target.customerName.ifBlank { "(Tanpa Nama)" }} akan dihapus permanen.",
+            confirmLabel = "Hapus",
+            isDestructive = true,
+            onConfirm = {
+                onDeleteForm(target.id)
+                pendingDeleteForm = null
+            },
+            onDismiss = { pendingDeleteForm = null }
+        )
+    }
+}
+
+@Composable
+private fun ReportFilterChip(
+    label: String,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    FilterChip(
+        selected = selected,
+        onClick = onClick,
+        label = {
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                maxLines = 1
+            )
+        },
+        colors = FilterChipDefaults.filterChipColors(
+            selectedContainerColor = KopNavy,
+            selectedLabelColor = Color.White
+        ),
+        modifier = Modifier.testTag(testTag)
+    )
+}
+
+@Composable
+private fun ActiveSimulationReportCard(
+    result: SimulationResult,
+    isExportingPdf: Boolean,
+    onPreviewPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onSaveToList: () -> Unit,
+    onSharePdf: () -> Unit,
+    onShareWhatsApp: () -> Unit,
+    onContinueToForm: () -> Unit
+) {
+    Surface(
+        shape = RoundedCornerShape(20.dp),
+        color = KopNavy,
+        shadowElevation = 4.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("active_simulation_report_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .background(Brush.linearGradient(listOf(KopNavyDark, KopNavy, KopNavyRoyal)))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
+        ) {
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.Top
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Surface(
+                        color = KopOrange.copy(alpha = 0.24f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Text(
+                            text = "SIMULASI AKTIF",
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = KopOrangeGlow,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = "Laporan Simulasi — ${result.customerName.ifBlank { "Tanpa Nama" }}",
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Terima bersih: ${LoanCalculator.formatRupiahWithPrefix(result.netDisbursement)} • ${result.tenorMonths} bln",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontFamily = JetBrainsMono,
+                        color = KopOrangeGlow
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Button(
+                    onClick = onPreviewPdf,
+                    enabled = !isExportingPdf,
+                    colors = ButtonDefaults.buttonColors(containerColor = Color.White, contentColor = KopNavyDark),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("active_sim_preview_pdf_button")
+                ) {
+                    Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(5.dp))
+                    Text("Pratinjau PDF", fontWeight = FontWeight.Bold, maxLines = 1)
+                }
+                Button(
+                    onClick = onPrintPdf,
+                    enabled = !isExportingPdf,
+                    colors = ButtonDefaults.buttonColors(containerColor = KopOrange, contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 10.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("active_sim_print_pdf_button")
+                ) {
+                    if (isExportingPdf) {
+                        CircularProgressIndicator(strokeWidth = 2.dp, color = Color.White, modifier = Modifier.size(16.dp))
+                    } else {
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Cetak PDF", fontWeight = FontWeight.Bold, maxLines = 1)
+                    }
+                }
+            }
+
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onSaveToList,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("save_simulation_button")
+                ) {
+                    Icon(Icons.Rounded.BookmarkAdd, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Simpan", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onSharePdf,
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.45f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = Color.White),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(48.dp)
+                        .testTag("share_pdf_button")
+                ) {
+                    Icon(Icons.Rounded.Share, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Share", maxLines = 1)
+                }
+                OutlinedButton(
+                    onClick = onContinueToForm,
+                    border = BorderStroke(1.dp, KopOrangeGlow.copy(alpha = 0.8f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = KopOrangeGlow),
+                    shape = RoundedCornerShape(10.dp),
+                    contentPadding = PaddingValues(horizontal = 8.dp),
+                    modifier = Modifier
+                        .weight(1.1f)
+                        .height(48.dp)
+                        .testTag("continue_to_form_button")
+                ) {
+                    Icon(Icons.Rounded.Assignment, contentDescription = null, modifier = Modifier.size(16.dp))
+                    Spacer(Modifier.width(4.dp))
+                    Text("Formulir", maxLines = 1)
+                }
             }
         }
     }
 }
 
 @Composable
-private fun ReportRow(
-    label: String,
-    value: String,
-    bold: Boolean = false,
-    mono: Boolean = false,
-    valueColor: Color = Color(0xFF111827)
+private fun SavedSimulationReportCard(
+    saved: SavedSimulation,
+    formattedDate: String,
+    isExportingPdf: Boolean,
+    onPreviewPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onDelete: () -> Unit
 ) {
-    Row(
+    val res = saved.result
+    val displayName = res.customerName.ifBlank { "(Tanpa Nama)" }
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 2.dp),
-        horizontalArrangement = Arrangement.SpaceBetween,
-        verticalAlignment = Alignment.Top
+            .testTag("report_sim_card_${saved.id}")
     ) {
-        Text(
-            text = label.uppercase(),
-            fontSize = 12.sp,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Normal,
-            color = if (bold) KopNavy else Color(0xFF334155),
-            modifier = Modifier.weight(0.48f)
-        )
-        Text(
-            text = ":",
-            fontSize = 12.sp,
-            color = Color(0xFF64748B),
-            modifier = Modifier.padding(horizontal = 4.dp)
-        )
-        Text(
-            text = value.uppercase(),
-            fontSize = 12.sp,
-            fontFamily = if (mono) JetBrainsMono else null,
-            fontWeight = if (bold) FontWeight.Bold else FontWeight.Medium,
-            color = valueColor,
-            textAlign = TextAlign.End,
-            modifier = Modifier.weight(0.52f)
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(KopNavy)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = KopNavy.copy(alpha = 0.12f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Calculate, contentDescription = null, tint = KopNavy, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "LAPORAN SIMULASI",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KopNavy
+                            )
+                        }
+                    }
+                    Text(
+                        text = formattedDate,
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1
+                    )
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Laporan Simulasi — $displayName",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Nopen: ${res.nopen.ifBlank { "-" }} • ${if (res.isPlatinumPlus) "Platinum+" else res.pensionType.shortLabel}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Plafond", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = LoanCalculator.formatRupiahWithPrefix(res.plafond),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(
+                            "Terima Bersih (${res.tenorMonths} bln)",
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant
+                        )
+                        Text(
+                            text = LoanCalculator.formatRupiahWithPrefix(res.netDisbursement),
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                            color = KopOrange
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onPreviewPdf,
+                        enabled = !isExportingPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = KopNavy),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("report_sim_preview_${saved.id}")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Pratinjau PDF", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onPrintPdf,
+                        enabled = !isExportingPdf,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, KopNavy.copy(alpha = 0.45f)),
+                        contentPadding = PaddingValues(horizontal = 10.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("report_sim_print_${saved.id}")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, tint = KopNavy, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(5.dp))
+                        Text("Cetak PDF", color = KopNavy, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("report_sim_delete_${saved.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Hapus Laporan Simulasi",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun SavedFormReportCard(
+    doc: LoanApplicationDoc,
+    formattedDate: String,
+    onPreviewPdf: () -> Unit,
+    onPrintPdf: () -> Unit,
+    onEdit: () -> Unit,
+    onDelete: () -> Unit
+) {
+    val displayName = doc.customerName.ifBlank { "(Tanpa Nama)" }
+    val status = doc.parsedStatus
+    val statusBg = when (status) {
+        ApplicationStatus.PRINTED -> Color(0xFFDCFCE7)
+        ApplicationStatus.READY -> Color(0xFFFEF3C7)
+        ApplicationStatus.DRAFT -> Color(0xFFE2E8F0)
+    }
+    val statusFg = when (status) {
+        ApplicationStatus.PRINTED -> Color(0xFF166534)
+        ApplicationStatus.READY -> Color(0xFF92400E)
+        ApplicationStatus.DRAFT -> Color(0xFF334155)
+    }
+    val formCount = doc.selectedForms.size.coerceAtLeast(1)
+
+    Surface(
+        shape = RoundedCornerShape(18.dp),
+        color = MaterialTheme.colorScheme.surface,
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shadowElevation = 2.dp,
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("report_form_card_${doc.id}")
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(IntrinsicSize.Min)
+        ) {
+            Box(
+                modifier = Modifier
+                    .width(5.dp)
+                    .fillMaxHeight()
+                    .background(KopOrange)
+            )
+            Column(
+                modifier = Modifier
+                    .weight(1f)
+                    .padding(14.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Surface(
+                        color = KopOrange.copy(alpha = 0.14f),
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        ) {
+                            Icon(Icons.Rounded.Assignment, contentDescription = null, tint = KopOrange, modifier = Modifier.size(13.dp))
+                            Text(
+                                text = "LAPORAN FORMULIR",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = KopOrange
+                            )
+                        }
+                    }
+                    Surface(color = statusBg, shape = RoundedCornerShape(8.dp)) {
+                        Text(
+                            text = status.label,
+                            style = MaterialTheme.typography.labelSmall,
+                            fontWeight = FontWeight.SemiBold,
+                            color = statusFg,
+                            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
+                        )
+                    }
+                }
+
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "Laporan Formulir — $displayName",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurface,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                    Text(
+                        text = "Nopen: ${doc.nopen.ifBlank { "-" }} • $formCount berkas • $formattedDate",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween
+                ) {
+                    Column {
+                        Text("Jenis Pinjaman", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = "${doc.parsedJenis.label} • ${doc.mitraBayar.ifBlank { "TASPEN" }}",
+                            style = MaterialTheme.typography.bodySmall,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text("Plafond", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                        Text(
+                            text = if (doc.plafon > 0L) LoanCalculator.formatRupiahWithPrefix(doc.plafon.toDouble()) else "—",
+                            style = MaterialTheme.typography.bodyMedium,
+                            fontFamily = JetBrainsMono,
+                            fontWeight = FontWeight.Bold,
+                            color = KopNavy
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Button(
+                        onClick = onPreviewPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = KopOrange, contentColor = Color.White),
+                        shape = RoundedCornerShape(10.dp),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("report_form_preview_${doc.id}")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Pratinjau", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    OutlinedButton(
+                        onClick = onPrintPdf,
+                        shape = RoundedCornerShape(10.dp),
+                        border = BorderStroke(1.dp, KopOrange.copy(alpha = 0.55f)),
+                        contentPadding = PaddingValues(horizontal = 8.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("report_form_print_${doc.id}")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, tint = KopOrange, modifier = Modifier.size(16.dp))
+                        Spacer(Modifier.width(4.dp))
+                        Text("Cetak", color = KopOrange, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    }
+                    IconButton(
+                        onClick = onEdit,
+                        modifier = Modifier.testTag("report_form_edit_${doc.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Edit,
+                            contentDescription = "Edit Formulir",
+                            tint = KopNavy
+                        )
+                    }
+                    IconButton(
+                        onClick = onDelete,
+                        modifier = Modifier.testTag("report_form_delete_${doc.id}")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.DeleteOutline,
+                            contentDescription = "Hapus Laporan Formulir",
+                            tint = MaterialTheme.colorScheme.error
+                        )
+                    }
+                }
+            }
+        }
     }
 }

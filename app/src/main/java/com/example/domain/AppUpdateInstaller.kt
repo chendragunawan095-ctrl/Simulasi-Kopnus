@@ -101,6 +101,7 @@ object AppUpdateInstaller {
         downloadUrl: String,
         expectedSha256: String = "",
         expectedSizeBytes: Long = 0L,
+        expectedSigningSha256: String = "",
         onProgress: (DownloadProgress) -> Unit
     ): ApkDownloadResult = withContext(Dispatchers.IO) {
         if (!AppUpdateChecker.isAllowedHttpsUrl(downloadUrl)) {
@@ -214,6 +215,18 @@ object AppUpdateInstaller {
             if (!tempFile.renameTo(finalFile)) {
                 tempFile.copyTo(finalFile, overwrite = true)
                 tempFile.delete()
+            }
+
+            val authCheck = AppIntegrityGuard.verifyUpdateApkAuthenticity(
+                context = context,
+                apkFile = finalFile,
+                expectedManifestSigningSha256 = expectedSigningSha256
+            )
+            if (authCheck.isFailure) {
+                finalFile.delete()
+                return@withContext ApkDownloadResult.Error(
+                    authCheck.exceptionOrNull()?.message ?: "Verifikasi tanda tangan APK gagal."
+                )
             }
 
             ApkDownloadResult.Success(finalFile)

@@ -1,0 +1,6 @@
+Fitur edit ukuran tanda tangan di 4 tempat dengan skala default 0 (bisa dikecilkan hingga -10 atau dibesarkan hingga +15)
+Tanda tangan AO, Admin, Kepala Cabang, Nasabah, dan Pasangan kini ikut berubah ukurannya langsung di pratinjau & hasil PDF
+Pengaturan ukuran di Atur Posisi PDF sekarang memakai tombol - / 0 / + yang seragam untuk tanda tangan
+Catatan pembaruan sekarang tercatat otomatis dan tampil langsung saat klik Cek Update di aplikasi
+Peningkatan keamanan APK (pengacakan kode R8, verifikasi tanda tangan & keutuhan file update, serta enkripsi password PBKDF2)
+Perbaikan alamat cek pembaruan ke repositori Simulasi-Kopnus agar deteksi rilis terbaru berjalan lancar

@@ -23,6 +23,7 @@ import androidx.core.content.FileProvider
 import com.example.R
 import com.example.domain.LoanCalculator
 import com.example.domain.SimulationResult
+import com.example.form.util.SignatureSizeHelper
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.EncodeHintType
 import com.google.zxing.qrcode.QRCodeWriter
@@ -62,7 +63,8 @@ object PdfAndQrExporter {
         context: Context,
         result: SimulationResult,
         aoPhone: String,
-        signaturePath: String
+        signaturePath: String,
+        signatureSizeLevel: Int = SignatureSizeHelper.DEFAULT_LEVEL
     ): File {
         val dir = File(context.cacheDir, "reports").apply { mkdirs() }
         val safeName = result.customerName
@@ -77,7 +79,7 @@ object PdfAndQrExporter {
         val pageInfo = PdfDocument.PageInfo.Builder(PAGE_WIDTH, PAGE_HEIGHT, 1).create()
         val page = doc.startPage(pageInfo)
         val canvas = page.canvas
-        drawReportPage(context, canvas, result, aoPhone, signaturePath)
+        drawReportPage(context, canvas, result, aoPhone, signaturePath, signatureSizeLevel)
         doc.finishPage(page)
 
         FileOutputStream(pdfFile).use { out -> doc.writeTo(out) }
@@ -90,7 +92,8 @@ object PdfAndQrExporter {
         canvas: Canvas,
         result: SimulationResult,
         aoPhone: String,
-        signaturePath: String
+        signaturePath: String,
+        signatureSizeLevel: Int = SignatureSizeHelper.DEFAULT_LEVEL
     ) {
         val navy = Color.rgb(16, 43, 88)
         val orange = Color.rgb(244, 119, 18)
@@ -304,25 +307,35 @@ object PdfAndQrExporter {
         canvas.drawText("NASABAH / DEBITUR", leftCenter, y, signHeadingPaint)
         canvas.drawText("PETUGAS / KREDITUR", rightCenter, y, signHeadingPaint)
 
-        // Draw AO signature bitmap if available
+        // Draw AO signature bitmap if available (scaled by user's signatureSizeLevel)
+        var extraSigSpace = 0f
         if (signaturePath.isNotBlank() && File(signaturePath).exists()) {
             val sigBitmap = BitmapFactory.decodeFile(signaturePath)
             if (sigBitmap != null) {
-                val maxW = 110f
-                val maxH = 38f
+                val sizeScale = SignatureSizeHelper.levelToScale(signatureSizeLevel)
+                val maxW = (110f * sizeScale).coerceAtMost(210f)
+                val maxH = (38f * sizeScale).coerceAtMost(84f)
                 val scale = minOf(maxW / sigBitmap.width, maxH / sigBitmap.height)
                 val dw = sigBitmap.width * scale
                 val dh = sigBitmap.height * scale
+                val slotTop = y + 6f
+                val defaultSlotH = 44f
+                val topY = if (dh <= defaultSlotH) {
+                    slotTop + (defaultSlotH - dh) / 2f
+                } else {
+                    extraSigSpace = (dh - defaultSlotH).coerceAtMost(38f)
+                    slotTop
+                }
                 canvas.drawBitmap(
                     sigBitmap,
                     null,
-                    RectF(rightCenter - dw / 2f, y + 8f, rightCenter + dw / 2f, y + 8f + dh),
+                    RectF(rightCenter - dw / 2f, topY, rightCenter + dw / 2f, topY + dh),
                     null
                 )
             }
         }
 
-        val nameY = y + 58f
+        val nameY = y + 58f + extraSigSpace
         canvas.drawText(result.customerName.ifBlank { "(.............................)" }.uppercase(Locale.forLanguageTag("id-ID")), leftCenter, nameY, signNamePaint)
         canvas.drawText(result.officerName.ifBlank { "(.............................)" }.uppercase(Locale.forLanguageTag("id-ID")), rightCenter, nameY, signNamePaint)
         canvas.drawText("HP: ${result.phone.ifBlank { "-" }.uppercase(Locale.forLanguageTag("id-ID"))}", leftCenter, nameY + 13f, signSubPaint)

@@ -26,11 +26,13 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -65,6 +67,7 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.layout.onSizeChanged
@@ -78,13 +81,16 @@ import androidx.compose.ui.window.Dialog
 import androidx.compose.ui.window.DialogProperties
 import com.example.form.ui.theme.EmeraldContainer
 import com.example.form.ui.theme.EmeraldReady
+import com.example.form.ui.theme.JetBrainsMono
 import com.example.form.ui.theme.KopnusNavy
+import com.example.form.ui.theme.KopnusNavyContainer
 import com.example.form.ui.theme.PosOrange
 import com.example.form.ui.theme.PosOrangeContainer
 import com.example.form.ui.theme.PosOrangeDark
 import com.example.form.util.SignatureBgRemover
 import com.example.form.util.SignatureCodec
 import com.example.form.util.SignatureInkMode
+import com.example.form.util.SignatureSizeHelper
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -104,7 +110,9 @@ fun SignatureSlotCard(
     modifier: Modifier = Modifier,
     testTagPrefix: String = "sig",
     enabled: Boolean = true,
-    disabledMessage: String? = null
+    disabledMessage: String? = null,
+    sizeLevel: Int? = null,
+    onSizeLevelChange: ((Int) -> Unit)? = null
 ) {
     var showPad by remember { mutableStateOf(false) }
     var pendingGalleryUri by remember { mutableStateOf<Uri?>(null) }
@@ -197,7 +205,9 @@ fun SignatureSlotCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     color = Color.White
                 ) {
-                    Box(modifier = Modifier.fillMaxSize()) {
+                    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))) {
+                        val safeLevel = SignatureSizeHelper.clamp(sizeLevel ?: SignatureSizeHelper.DEFAULT_LEVEL)
+                        val previewScale = SignatureSizeHelper.levelToScale(safeLevel).coerceIn(0.45f, 1.55f)
                         if (encoded.isNotBlank()) {
                             if (isImage && previewBmp != null) {
                                 CheckerboardBackground(
@@ -213,6 +223,10 @@ fun SignatureSlotCard(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(horizontal = 12.dp, vertical = 6.dp)
+                                        .graphicsLayer(
+                                            scaleX = previewScale,
+                                            scaleY = previewScale
+                                        )
                                 )
                             } else {
                                 val strokes = remember(encoded) { SignatureCodec.decode(encoded) }
@@ -220,6 +234,10 @@ fun SignatureSlotCard(
                                     modifier = Modifier
                                         .fillMaxSize()
                                         .padding(horizontal = 14.dp, vertical = 8.dp)
+                                        .graphicsLayer(
+                                            scaleX = previewScale,
+                                            scaleY = previewScale
+                                        )
                                 ) {
                                     val strokeStyle = Stroke(
                                         width = 3.5f,
@@ -256,6 +274,94 @@ fun SignatureSlotCard(
                                     style = MaterialTheme.typography.bodySmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                            }
+                        }
+                    }
+                }
+
+                // Size stepper (default 0, range -10..+15) when signature exists
+                if (encoded.isNotBlank() && sizeLevel != null && onSizeLevelChange != null) {
+                    val safeLevel = SignatureSizeHelper.clamp(sizeLevel)
+                    Surface(
+                        color = KopnusNavyContainer.copy(alpha = 0.45f),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Row(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(start = 12.dp, end = 4.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Ukuran TTD",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = KopnusNavy,
+                                    maxLines = 1
+                                )
+                                Text(
+                                    text = if (safeLevel == 0) "Default (0)" else "Ketuk angka untuk reset",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                IconButton(
+                                    onClick = { onSizeLevelChange(SignatureSizeHelper.clamp(safeLevel - 1)) },
+                                    enabled = safeLevel > SignatureSizeHelper.MIN_LEVEL,
+                                    modifier = Modifier.testTag("${testTagPrefix}_size_dec")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Remove,
+                                        contentDescription = "Perkecil ukuran $label",
+                                        tint = if (safeLevel > SignatureSizeHelper.MIN_LEVEL) KopnusNavy else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
+                                Surface(
+                                    onClick = { onSizeLevelChange(SignatureSizeHelper.DEFAULT_LEVEL) },
+                                    shape = RoundedCornerShape(8.dp),
+                                    color = if (safeLevel == 0) Color.White else PosOrangeContainer,
+                                    border = BorderStroke(
+                                        1.dp,
+                                        if (safeLevel == 0) MaterialTheme.colorScheme.outlineVariant else PosOrange
+                                    ),
+                                    modifier = Modifier
+                                        .testTag("${testTagPrefix}_size_val")
+                                ) {
+                                    Box(
+                                        contentAlignment = Alignment.Center,
+                                        modifier = Modifier
+                                            .padding(horizontal = 12.dp, vertical = 6.dp)
+                                            .height(20.dp)
+                                    ) {
+                                        Text(
+                                            text = SignatureSizeHelper.formatLevel(safeLevel),
+                                            style = MaterialTheme.typography.labelLarge,
+                                            fontFamily = JetBrainsMono,
+                                            fontWeight = FontWeight.Bold,
+                                            color = if (safeLevel == 0) KopnusNavy else PosOrangeDark,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
+                                IconButton(
+                                    onClick = { onSizeLevelChange(SignatureSizeHelper.clamp(safeLevel + 1)) },
+                                    enabled = safeLevel < SignatureSizeHelper.MAX_LEVEL,
+                                    modifier = Modifier.testTag("${testTagPrefix}_size_inc")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Add,
+                                        contentDescription = "Perbesar ukuran $label",
+                                        tint = if (safeLevel < SignatureSizeHelper.MAX_LEVEL) KopnusNavy else MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.38f),
+                                        modifier = Modifier.size(18.dp)
+                                    )
+                                }
                             }
                         }
                     }

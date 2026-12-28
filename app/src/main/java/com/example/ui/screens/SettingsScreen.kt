@@ -101,6 +101,8 @@ fun SettingsScreen(
     savedFormCount: Int = 0,
     onSaveAoProfile: (String, String) -> Unit,
     aoSignatureEncoded: String = "",
+    aoSignatureSizeLevel: Int = 0,
+    onSaveSignatureSizeLevel: (Int) -> Unit = {},
     onSaveEncodedSignature: (String) -> Unit = {},
     onSaveSignature: (Bitmap) -> Unit = {},
     onUnlockSignature: () -> Unit = {},
@@ -219,7 +221,9 @@ fun SettingsScreen(
                             subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
                             encoded = aoSignatureEncoded,
                             onSave = onSaveEncodedSignature,
-                            testTagPrefix = "main_ao_sig"
+                            testTagPrefix = "main_ao_sig",
+                            sizeLevel = aoSignatureSizeLevel,
+                            onSizeLevelChange = onSaveSignatureSizeLevel
                         )
                         Text(
                             text = "Nama AO & Tanda Tangan AO otomatis sinkron dengan Pengaturan Cabang pada menu Formulir (ditampilkan pada laporan simulasi & berkas A4). Nomor HP AO tetap terpisah dari NIP / NIK AO.",
@@ -854,7 +858,7 @@ private fun AppUpdateCard(
                     ) {
                         Column(
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
-                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                            verticalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             Text(
                                 text = "Tersedia update: v${updateState.info.versionName} (Build ${updateState.info.versionCode})",
@@ -869,6 +873,7 @@ private fun AppUpdateCard(
                             )
                         }
                     }
+                    UpdateChangelogBox(items = updateState.info.displayChangelog())
                     Button(
                         onClick = { onStartDownload(updateState.info) },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
@@ -957,6 +962,7 @@ private fun AppUpdateCard(
                             )
                         }
                     }
+                    UpdateChangelogBox(items = updateState.info.displayChangelog())
                     Button(
                         onClick = { onInstallApk(updateState.apkFile) },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -1011,6 +1017,50 @@ private fun AppUpdateCard(
                         Spacer(Modifier.width(8.dp))
                         Text(if (updateState.retryInfo != null) "Unduh Ulang" else "Coba Lagi", maxLines = 1)
                     }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun UpdateChangelogBox(items: List<String>) {
+    if (items.isEmpty()) return
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+        shape = RoundedCornerShape(12.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("update_changelog_box")
+    ) {
+        Column(
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+            verticalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Text(
+                text = "Catatan Pembaruan:",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.onSurface
+            )
+            items.forEach { entry ->
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.Top
+                ) {
+                    Text(
+                        text = "•",
+                        style = MaterialTheme.typography.bodySmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.secondary
+                    )
+                    Text(
+                        text = entry,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.weight(1f)
+                    )
                 }
             }
         }

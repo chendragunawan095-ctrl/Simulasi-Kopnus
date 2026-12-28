@@ -163,18 +163,45 @@ jobs:
           fi
 
           echo "Signing SHA-256: ${SIGN_SHA256:-unavailable}"
-          cat <<EOF > version.json
-          {
-            "versionCode": ${{ steps.ver.outputs.code }},
-            "versionName": "${{ steps.ver.outputs.name }}",
-            "downloadUrl": "https://github.com/${{ github.repository }}/releases/latest/download/Kopnus-Credit-Assistant.apk",
-            "releasePageUrl": "https://github.com/${{ github.repository }}/releases/latest",
-            "signingSha256": "${SIGN_SHA256}",
-            "apkSha256": "${APK_SHA256}",
-            "apkSizeBytes": ${APK_SIZE},
-            "notes": "Update langsung menimpa versi lama tanpa menghapus aplikasi sehingga seluruh data nasabah, simulasi, dan tanda tangan tetap aman."
+          APP_VERSION_CODE="${{ steps.ver.outputs.code }}" \
+          APP_VERSION_NAME="${{ steps.ver.outputs.name }}" \
+          GH_REPO="${{ github.repository }}" \
+          SIGN_SHA256="${SIGN_SHA256}" \
+          APK_SHA256="${APK_SHA256}" \
+          APK_SIZE="${APK_SIZE}" \
+          python3 - <<'PY'
+          import json, os, pathlib
+
+          notes_path = pathlib.Path("release-notes.txt")
+          changelog = []
+          if notes_path.exists():
+              for line in notes_path.read_text(encoding="utf-8").splitlines():
+                  cleaned = line.strip().lstrip("•-*").strip()
+                  if cleaned:
+                      changelog.append(cleaned)
+
+          if not changelog:
+              changelog = [
+                  "Update langsung menimpa versi lama tanpa menghapus aplikasi sehingga seluruh data nasabah, simulasi, dan tanda tangan tetap aman."
+              ]
+
+          repo = os.environ["GH_REPO"]
+          payload = {
+              "versionCode": int(os.environ["APP_VERSION_CODE"]),
+              "versionName": os.environ["APP_VERSION_NAME"],
+              "downloadUrl": f"https://github.com/{repo}/releases/latest/download/Kopnus-Credit-Assistant.apk",
+              "releasePageUrl": f"https://github.com/{repo}/releases/latest",
+              "signingSha256": os.environ.get("SIGN_SHA256", ""),
+              "apkSha256": os.environ.get("APK_SHA256", ""),
+              "apkSizeBytes": int(os.environ["APK_SIZE"]),
+              "notes": "\n".join(f"- {item}" for item in changelog),
+              "changelog": changelog,
           }
-          EOF
+          pathlib.Path("version.json").write_text(
+              json.dumps(payload, indent=2, ensure_ascii=False) + "\n",
+              encoding="utf-8"
+          )
+          PY
           cat version.json
 
       - name: Upload APK Artifact
@@ -191,7 +218,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          NOTES="Versi ${{ steps.ver.outputs.name }} (Build ${{ steps.ver.outputs.code }}) — ketuk Kopnus-Credit-Assistant.apk untuk mengunduh & langsung UPDATE tanpa uninstall versi lama (seluruh data tetap aman)."
+          RELEASE_BULLETS="$(python3 - <<'PY'
+          import json, pathlib
+          data = json.loads(pathlib.Path("version.json").read_text(encoding="utf-8"))
+          items = data.get("changelog") or []
+          print("\n".join(f"- {item}" for item in items))
+          PY
+          )"
+          NOTES="$(printf 'Versi %s (Build %s)\n\nCatatan Pembaruan:\n%s\n\nKetuk Kopnus-Credit-Assistant.apk untuk mengunduh & langsung UPDATE tanpa uninstall versi lama (seluruh data tetap aman).' "${{ steps.ver.outputs.name }}" "${{ steps.ver.outputs.code }}" "${RELEASE_BULLETS}")"
           if gh release view latest >/dev/null 2>&1; then
             gh release edit latest --latest --title "Kopnus Credit Assistant v${{ steps.ver.outputs.name }}" --notes "${NOTES}"
             gh release upload latest Kopnus-Credit-Assistant.apk version.json --clobber

@@ -80,7 +80,8 @@ data class MainUiState(
     val lastKtpName: String = "",
     val pendingFormPrefill: Map<String, String>? = null,
     val showTenorComparison: Boolean = false,
-    val comparisonScenarios: List<TenorScenario> = emptyList()
+    val comparisonScenarios: List<TenorScenario> = emptyList(),
+    val previewSimulationResult: SimulationResult? = null
 )
 
 class AppViewModel(
@@ -464,11 +465,24 @@ class AppViewModel(
         }
     }
 
+    fun saveAoSignatureSizeLevel(level: Int, onSynced: (Int) -> Unit = {}) {
+        val clamped = com.example.form.util.SignatureSizeHelper.clamp(level)
+        viewModelScope.launch {
+            prefsRepo.saveAoSignatureSizeLevel(clamped)
+            onSynced(clamped)
+        }
+    }
+
     /**
-     * Mirrors AO name and signature saved inside Formulir -> Pengaturan Cabang back into
-     * the main Pengaturan profile (preserving Nomor HP AO).
+     * Mirrors AO name, signature, and signature size saved inside Formulir -> Pengaturan Cabang
+     * back into the main Pengaturan profile (preserving Nomor HP AO).
      */
-    fun syncAoFromForm(name: String, encodedSignature: String, previousFormSignature: String = "") {
+    fun syncAoFromForm(
+        name: String,
+        encodedSignature: String,
+        previousFormSignature: String = "",
+        aoSigSize: Int? = null
+    ) {
         viewModelScope.launch {
             val current = prefsRepo.getAoProfileOnce()
             val cleanName = name.trim()
@@ -476,6 +490,12 @@ class AppViewModel(
                 prefsRepo.saveAoProfile(cleanName, current.phone)
                 _uiState.update { s ->
                     s.copy(form = s.form.copy(officerName = cleanName))
+                }
+            }
+            if (aoSigSize != null) {
+                val clamped = com.example.form.util.SignatureSizeHelper.clamp(aoSigSize)
+                if (clamped != current.signatureSizeLevel) {
+                    prefsRepo.saveAoSignatureSizeLevel(clamped)
                 }
             }
             if (encodedSignature == previousFormSignature) return@launch
@@ -553,8 +573,118 @@ class AppViewModel(
         }
     }
 
-    fun exportPdf(context: Context, share: Boolean) {
-        val result = _uiState.value.latestResult ?: run {
+    fun openSimulationPdfPreview(result: SimulationResult) {
+        _uiState.update { it.copy(previewSimulationResult = result) }
+    }
+
+    fun dismissSimulationPdfPreview() {
+        _uiState.update { it.copy(previewSimulationResult = null) }
+    }
+
+    fun calculateAndPreviewPdf() {
+        val state = _uiState.value
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+            is CalculationOutcome.Success -> {
+                _uiState.update {
+                    it.copy(
+                        latestResult = outcome.result,
+                        previewSimulationResult = outcome.result
+                    )
+                }
+            }
+            is CalculationOutcome.PlafondExceeded -> {
+                _uiState.update {
+                    it.copy(dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment))
+                }
+            }
+            is CalculationOutcome.TenorExceeded -> {
+                _uiState.update {
+                    it.copy(
+                        dialog = AlertDialogState.TenorExceeded(
+                            requested = outcome.requestedTenor,
+                            maxAllowed = outcome.maxTenor,
+                            targetAge = outcome.targetAge,
+                            isPlatinumPlus = outcome.isPlatinumPlus
+                        )
+                    )
+                }
+            }
+            is CalculationOutcome.ValidationError -> {
+                _uiState.update {
+                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
+                }
+            }
+        }
+    }
+
+    fun calculateAndPrintPdf(context: Context) {
+        val state = _uiState.value
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+            is CalculationOutcome.Success -> {
+                _uiState.update { it.copy(latestResult = outcome.result) }
+                printSimulationPdf(context, outcome.result)
+            }
+            is CalculationOutcome.PlafondExceeded -> {
+                _uiState.update {
+                    it.copy(dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment))
+                }
+            }
+            is CalculationOutcome.TenorExceeded -> {
+                _uiState.update {
+                    it.copy(
+                        dialog = AlertDialogState.TenorExceeded(
+                            requested = outcome.requestedTenor,
+                            maxAllowed = outcome.maxTenor,
+                            targetAge = outcome.targetAge,
+                            isPlatinumPlus = outcome.isPlatinumPlus
+                        )
+                    )
+                }
+            }
+            is CalculationOutcome.ValidationError -> {
+                _uiState.update {
+                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
+                }
+            }
+        }
+    }
+
+    fun printSimulationPdf(context: Context, overrideResult: SimulationResult? = null) {
+        val result = overrideResult ?: _uiState.value.latestResult ?: run {
+            emitMessage("Hitung simulasi terlebih dahulu.")
+            return
+        }
+        val profile = aoProfile.value
+        _uiState.update { it.copy(isExportingPdf = true) }
+        viewModelScope.launch {
+            val outcome = withContext(Dispatchers.IO) {
+                runCatching {
+                    PdfAndQrExporter.generateReportPdf(
+                        context = appContext,
+                        result = result,
+                        aoPhone = profile.phone,
+                        signaturePath = profile.signaturePath,
+                        signatureSizeLevel = profile.signatureSizeLevel
+                    )
+                }
+            }
+            _uiState.update { it.copy(isExportingPdf = false) }
+            outcome.onSuccess { pdfFile ->
+                val jobName = "Laporan_Simulasi_${result.customerName.ifBlank { "Kopnus" }}"
+                com.example.form.pdf.PdfPrintHelper.printA4Pdf(
+                    context = context,
+                    pdfFile = pdfFile,
+                    jobName = jobName,
+                    forceLandscape = false
+                )
+            }.onFailure { err ->
+                emitMessage("Gagal menyiapkan cetak PDF: ${err.message}")
+            }
+        }
+    }
+
+    fun exportPdf(context: Context, share: Boolean, overrideResult: SimulationResult? = null) {
+        val result = overrideResult ?: _uiState.value.latestResult ?: run {
             emitMessage("Hitung simulasi terlebih dahulu.")
             return
         }
@@ -567,7 +697,8 @@ class AppViewModel(
                         context = appContext,
                         result = result,
                         aoPhone = profile.phone,
-                        signaturePath = profile.signaturePath
+                        signaturePath = profile.signaturePath,
+                        signatureSizeLevel = profile.signatureSizeLevel
                     )
                     if (share) {
                         file to null
@@ -583,7 +714,7 @@ class AppViewModel(
                     PdfAndQrExporter.sharePdf(
                         context = context,
                         pdfFile = file,
-                        title = "Simulasi Kopnuspos - ${result.customerName}"
+                        title = "Laporan Simulasi - ${result.customerName}"
                     )
                 } else {
                     emitMessage("PDF disimpan di $savedPath")
@@ -594,8 +725,8 @@ class AppViewModel(
         }
     }
 
-    fun shareWhatsApp(context: Context) {
-        val result = _uiState.value.latestResult ?: run {
+    fun shareWhatsApp(context: Context, overrideResult: SimulationResult? = null) {
+        val result = overrideResult ?: _uiState.value.latestResult ?: run {
             emitMessage("Hitung simulasi terlebih dahulu.")
             return
         }

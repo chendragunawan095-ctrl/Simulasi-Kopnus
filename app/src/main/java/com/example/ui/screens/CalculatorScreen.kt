@@ -37,9 +37,11 @@ import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
+import androidx.compose.material.icons.rounded.Print
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.TrendingUp
 import androidx.compose.material.icons.rounded.Verified
+import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.CircularProgressIndicator
@@ -113,6 +115,8 @@ fun CalculatorScreen(
     onCalculateMaxPlafond: () -> Unit,
     onCompareTenors: () -> Unit,
     onCalculate: () -> Unit,
+    onPreviewPdf: () -> Unit = {},
+    onPrintPdf: () -> Unit = {},
     onReset: () -> Unit,
     modifier: Modifier = Modifier
 ) {
@@ -862,6 +866,38 @@ fun CalculatorScreen(
                         Icon(Icons.Rounded.Calculate, contentDescription = null, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
                         Text("Hitung Simulasi", style = MaterialTheme.typography.labelLarge, fontWeight = FontWeight.Bold)
+                    }
+                }
+                Spacer(Modifier.height(10.dp))
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
+                ) {
+                    OutlinedButton(
+                        onClick = onPreviewPdf,
+                        shape = RoundedCornerShape(12.dp),
+                        border = BorderStroke(1.dp, KopNavy.copy(alpha = 0.5f)),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("calculator_preview_pdf_button")
+                    ) {
+                        Icon(Icons.Rounded.Visibility, contentDescription = null, tint = KopNavy, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Pratinjau PDF", color = KopNavy, fontWeight = FontWeight.SemiBold, maxLines = 1)
+                    }
+                    Button(
+                        onClick = onPrintPdf,
+                        colors = ButtonDefaults.buttonColors(containerColor = KopNavy, contentColor = Color.White),
+                        shape = RoundedCornerShape(12.dp),
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(48.dp)
+                            .testTag("calculator_print_pdf_button")
+                    ) {
+                        Icon(Icons.Rounded.Print, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text("Cetak PDF", fontWeight = FontWeight.SemiBold, maxLines = 1)
                     }
                 }
                 Spacer(Modifier.height(14.dp))

@@ -218,6 +218,9 @@ data class BranchDefaults(
     val aoSignature: String = "",
     val adminSignature: String = "",
     val kacabSignature: String = "",
+    val aoSigSize: Int = 0,
+    val adminSigSize: Int = 0,
+    val kacabSigSize: Int = 0,
     val updatedAtMillis: Long = 0L
 )
 
@@ -424,6 +427,11 @@ object FormKeys {
     const val SIG_ADMIN = "sigAdmin"
     const val SIG_KACAB = "sigKacab"
     const val SIG_PETUGAS = "sigPetugas" // Legacy fallback for older saved drafts
+    const val SIG_NASABAH_SIZE = "sigNasabahSize"
+    const val SIG_PASANGAN_SIZE = "sigPasanganSize"
+    const val SIG_AO_SIZE = "sigAoSize"
+    const val SIG_ADMIN_SIZE = "sigAdminSize"
+    const val SIG_KACAB_SIZE = "sigKacabSize"
 
     fun computeTotalBersihTtu(payload: Map<String, String>): Long {
         val plafon = IndoFormat.parseLongSafe(payload[PLAFON].orEmpty())
@@ -861,7 +869,10 @@ object FormKeys {
             DANTAL_TRANSFER_NOREK to defaults.kacabNoRek,
             SIG_AO to defaults.aoSignature,
             SIG_ADMIN to defaults.adminSignature,
-            SIG_KACAB to defaults.kacabSignature
+            SIG_KACAB to defaults.kacabSignature,
+            SIG_AO_SIZE to defaults.aoSigSize.toString(),
+            SIG_ADMIN_SIZE to defaults.adminSigSize.toString(),
+            SIG_KACAB_SIZE to defaults.kacabSigSize.toString()
         ).filterValues { it.isNotBlank() } + ExtraFormKeys.defaultExtraPayload()
     }
 }

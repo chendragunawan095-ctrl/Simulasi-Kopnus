@@ -9,6 +9,7 @@ import com.example.form.data.FieldAdjustment
 import com.example.form.model.FormKeys
 import com.example.form.util.IndoFormat
 import com.example.form.util.SignatureCodec
+import com.example.form.util.SignatureSizeHelper
 import java.util.Locale
 import kotlin.math.roundToInt
 
@@ -652,6 +653,19 @@ class PdfDrawContext(
         drawAdjustedSignature(primaryKey, encoded, leftN, topN, rightN, bottomN, strokePt)
     }
 
+    private fun payloadSizeScaleFor(labelKey: String): Float {
+        val sizeKey = when (labelKey) {
+            FormKeys.SIG_NASABAH -> FormKeys.SIG_NASABAH_SIZE
+            FormKeys.SIG_PASANGAN -> FormKeys.SIG_PASANGAN_SIZE
+            FormKeys.SIG_AO -> FormKeys.SIG_AO_SIZE
+            FormKeys.SIG_ADMIN -> FormKeys.SIG_ADMIN_SIZE
+            FormKeys.SIG_KACAB -> FormKeys.SIG_KACAB_SIZE
+            else -> return 1f
+        }
+        val level = SignatureSizeHelper.parseLevel(payload[sizeKey])
+        return SignatureSizeHelper.levelToScale(level)
+    }
+
     private fun drawAdjustedSignature(
         labelKey: String,
         encoded: String,
@@ -663,12 +677,14 @@ class PdfDrawContext(
     ) {
         val key = makeFieldKey("sig", leftN, topN)
         val adj = adjFor(key)
+        val baseScale = payloadSizeScaleFor(labelKey)
+        val combinedScale = (baseScale * adj.sizeScale).coerceIn(0.35f, 2.80f)
         val cxN = (leftN + rightN) / 2f + adj.dxN
         val cyN = (topN + bottomN) / 2f + adj.dyN
-        val halfWN = ((rightN - leftN) / 2f) * adj.sizeScale
-        val halfHN = ((bottomN - topN) / 2f) * adj.sizeScale
+        val halfWN = (((rightN - leftN) / 2f) * combinedScale).coerceAtMost(0.45f)
+        val halfHN = (((bottomN - topN) / 2f) * combinedScale).coerceAtMost(0.30f)
         val rect = RectF(px(cxN - halfWN), py(cyN - halfHN), px(cxN + halfWN), py(cyN + halfHN))
-        SignatureCodec.drawSignature(canvas, encoded, rect, strokePt * adj.sizeScale)
+        SignatureCodec.drawSignature(canvas, encoded, rect, strokePt * combinedScale)
         val friendly = when (labelKey) {
             FormKeys.SIG_NASABAH -> "TTD Nasabah"
             FormKeys.SIG_PASANGAN -> "TTD Pasangan"

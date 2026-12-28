@@ -85,6 +85,7 @@ import com.example.form.ui.FormHostScreen
 import com.example.form.ui.FormSubScreen
 import com.example.form.ui.rememberKopnusFormViewModel
 import com.example.domain.ApkDownloadResult
+import com.example.domain.AppIntegrityGuard
 import com.example.domain.AppUpdateChecker
 import com.example.domain.AppUpdateInfo
 import com.example.domain.AppUpdateInstaller
@@ -98,6 +99,7 @@ import com.example.ui.components.InsuranceMasterDialog
 import com.example.ui.components.KtpCameraScreen
 import com.example.ui.components.KtpReviewDialog
 import com.example.ui.components.SimulationAlertDialog
+import com.example.ui.components.SimulationPdfPreviewDialog
 import com.example.ui.components.TenorComparisonDialog
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.HistoryScreen
@@ -124,13 +126,18 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: AppViewModel = viewModel(factory = factory)
             val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
+            val isTampered = remember { AppIntegrityGuard.isReleaseEnvironmentTampered(applicationContext) }
 
             KopnusposTheme(darkTheme = darkMode) {
-                KopnusposApp(
-                    viewModel = viewModel,
-                    darkMode = darkMode,
-                    onFinishApp = { finish() }
-                )
+                if (isTampered) {
+                    TamperedBuildScreen(onExitApp = { finish() })
+                } else {
+                    KopnusposApp(
+                        viewModel = viewModel,
+                        darkMode = darkMode,
+                        onFinishApp = { finish() }
+                    )
+                }
             }
         }
     }
@@ -157,7 +164,8 @@ private fun KopnusposApp(
     val formVm = rememberKopnusFormViewModel()
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
     val formBranchDefaults by formVm.branchDefaults.collectAsStateWithLifecycle()
-    val savedFormCount = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items?.size ?: 0
+    val savedForms = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items.orEmpty()
+    val savedFormCount = savedForms.size
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
     var updateState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Idle) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
@@ -232,7 +240,8 @@ private fun KopnusposApp(
                 context = context,
                 downloadUrl = info.downloadUrl,
                 expectedSha256 = info.apkSha256,
-                expectedSizeBytes = info.apkSizeBytes
+                expectedSizeBytes = info.apkSizeBytes,
+                expectedSigningSha256 = info.signingSha256
             ) { progress ->
                 coroutineScope.launch {
                     if (updateState is AppUpdateUiState.Downloading) {
@@ -454,18 +463,38 @@ private fun KopnusposApp(
                             onCalculateMaxPlafond = viewModel::applyMaxPlafond,
                             onCompareTenors = viewModel::openTenorComparison,
                             onCalculate = viewModel::calculateSimulation,
+                            onPreviewPdf = viewModel::calculateAndPreviewPdf,
+                            onPrintPdf = { viewModel.calculateAndPrintPdf(context) },
                             onReset = viewModel::requestResetForm
                         )
                         AppTab.REPORT -> ReportScreen(
                             result = uiState.latestResult,
                             aoProfile = aoProfile,
+                            savedSimulations = savedSimulations,
+                            savedForms = savedForms,
                             isExportingPdf = uiState.isExportingPdf,
                             onGoToCalculator = { viewModel.selectTab(AppTab.CALCULATOR) },
                             onSave = viewModel::saveCurrentSimulation,
+                            onPreviewSimulationPdf = viewModel::openSimulationPdfPreview,
+                            onPrintSimulationPdf = { res -> viewModel.printSimulationPdf(context, res) },
                             onSavePdf = { viewModel.exportPdf(context, share = false) },
                             onSharePdf = { viewModel.exportPdf(context, share = true) },
                             onShareWhatsApp = { viewModel.shareWhatsApp(context) },
-                            onContinueToForm = viewModel::openFormFromCurrentSimulation
+                            onContinueToForm = viewModel::openFormFromCurrentSimulation,
+                            onDeleteSimulation = viewModel::deleteSavedSimulation,
+                            onPreviewFormPdf = { doc ->
+                                formVm.openApplication(doc)
+                                formVm.generatePdf(context, overrideDoc = doc)
+                                formSubScreen = FormSubScreen.PREVIEW
+                                viewModel.selectTab(AppTab.FORM)
+                            },
+                            onPrintFormPdf = { doc -> formVm.printApplicationPdf(context, doc) },
+                            onEditForm = { doc ->
+                                formVm.openApplication(doc)
+                                formSubScreen = FormSubScreen.WIZARD
+                                viewModel.selectTab(AppTab.FORM)
+                            },
+                            onDeleteForm = formVm::deleteApplication
                         )
                         AppTab.FORM -> FormHostScreen(
                             vm = formVm,
@@ -475,20 +504,28 @@ private fun KopnusposApp(
                             onShowMessage = { msg ->
                                 coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                             },
-                            onAoDefaultsSaved = { aoName, aoSig, prevSig ->
-                                viewModel.syncAoFromForm(aoName, aoSig, prevSig)
+                            onAoDefaultsSaved = { aoName, aoSig, prevSig, aoSigSize ->
+                                viewModel.syncAoFromForm(aoName, aoSig, prevSig, aoSigSize)
                             }
                         )
                         AppTab.HISTORY -> HistoryScreen(
                             items = filteredHistory,
+                            formItems = savedForms,
                             query = uiState.historyQuery,
                             totalSavedCount = savedSimulations.size,
                             onQueryChange = viewModel::updateHistoryQuery,
-                            onOpen = viewModel::openSavedSimulation,
-                            onOpenForm = { saved -> viewModel.openFormWithSimulation(saved.result) },
-                            onDelete = viewModel::deleteSavedSimulation,
-                            onExportToUri = { uri -> viewModel.exportSimulationsToUri(context, uri) },
-                            onShareExport = { fileName -> viewModel.shareSimulationsBackup(context, fileName) },
+                            onOpen = { saved -> viewModel.openSimulationPdfPreview(saved.result) },
+                            onOpenForm = { doc ->
+                                formVm.openApplication(doc)
+                                formSubScreen = FormSubScreen.WIZARD
+                                viewModel.selectTab(AppTab.FORM)
+                            },
+                            onExportToUri = { uri ->
+                                viewModel.exportFullBackupToUri(context, uri, formVm.getCurrentApplications())
+                            },
+                            onShareExport = { fileName ->
+                                viewModel.shareFullBackup(context, formVm.getCurrentApplications(), fileName)
+                            },
                             onImportFromUri = { uri ->
                                 viewModel.importBackupFromUri(context, uri) { rawJson ->
                                     formVm.importApplicationsRawJson(rawJson)
@@ -509,6 +546,12 @@ private fun KopnusposApp(
                                 }
                             },
                             aoSignatureEncoded = formBranchDefaults.aoSignature,
+                            aoSignatureSizeLevel = aoProfile.signatureSizeLevel,
+                            onSaveSignatureSizeLevel = { level ->
+                                viewModel.saveAoSignatureSizeLevel(level) { syncedLevel ->
+                                    formVm.syncAoFromExternal(aoSigSize = syncedLevel)
+                                }
+                            },
                             onSaveEncodedSignature = { encoded ->
                                 viewModel.saveAoSignatureEncoded(encoded) { synced ->
                                     formVm.syncAoFromExternal(signature = synced)
@@ -611,6 +654,23 @@ private fun KopnusposApp(
             onClose = viewModel::closeKtpCamera
         )
     }
+
+    uiState.previewSimulationResult?.let { previewRes ->
+        val canSave = uiState.latestResult == previewRes &&
+            savedSimulations.none { it.result == previewRes }
+        SimulationPdfPreviewDialog(
+            result = previewRes,
+            aoProfile = aoProfile,
+            isExporting = uiState.isExportingPdf,
+            showSaveToReports = canSave,
+            onSaveToReports = viewModel::saveCurrentSimulation,
+            onPrint = { viewModel.printSimulationPdf(context, previewRes) },
+            onSavePdf = { viewModel.exportPdf(context, share = false, overrideResult = previewRes) },
+            onSharePdf = { viewModel.exportPdf(context, share = true, overrideResult = previewRes) },
+            onShareWhatsApp = { viewModel.shareWhatsApp(context, previewRes) },
+            onDismiss = viewModel::dismissSimulationPdfPreview
+        )
+    }
 }
 
 @Composable
@@ -672,9 +732,9 @@ private fun KopnusposTopBar(
                     Text(
                         text = when (activeTab) {
                             AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
-                            AppTab.REPORT -> "Pratinjau Laporan Resmi"
+                            AppTab.REPORT -> "Pusat Laporan & Cetak PDF"
                             AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
-                            AppTab.HISTORY -> "Arsip Simulasi Lokal"
+                            AppTab.HISTORY -> "Rekap & Jejak Aktivitas AO"
                             AppTab.SETTINGS -> "Profil AO & Pengaturan"
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -735,4 +795,42 @@ private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.FORM -> if (selected) Icons.Rounded.Assignment else Icons.Outlined.Assignment
     AppTab.HISTORY -> if (selected) Icons.Rounded.History else Icons.Outlined.History
     AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
+}
+
+@Composable
+private fun TamperedBuildScreen(onExitApp: () -> Unit) {
+    Surface(
+        color = MaterialTheme.colorScheme.background,
+        modifier = Modifier.fillMaxSize()
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(24.dp),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Text(
+                text = "Aplikasi Tidak Asli",
+                style = MaterialTheme.typography.headlineSmall,
+                fontWeight = FontWeight.Bold,
+                color = MaterialTheme.colorScheme.error
+            )
+            Spacer(Modifier.height(12.dp))
+            Text(
+                text = "Tanda tangan atau integritas aplikasi ini tidak valid. Pasang ulang dari rilis resmi untuk melindungi data Anda.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurfaceVariant
+            )
+            Spacer(Modifier.height(24.dp))
+            androidx.compose.material3.Button(
+                onClick = onExitApp,
+                modifier = Modifier
+                    .height(48.dp)
+                    .testTag("tampered_exit_button")
+            ) {
+                Text("Tutup Aplikasi")
+            }
+        }
+    }
 }

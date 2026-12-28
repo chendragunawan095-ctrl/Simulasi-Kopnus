@@ -5,16 +5,23 @@ import android.util.Base64
 import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.AoProfile
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
 import com.example.domain.LocalAccountInfo
+import com.example.form.util.SignatureSizeHelper
+import android.os.Build
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.withContext
 import java.security.MessageDigest
 import java.security.SecureRandom
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 private val Context.dataStore by preferencesDataStore(name = "kopnuspos_prefs")
 
@@ -27,6 +34,7 @@ class PreferencesRepository(private val context: Context) {
         val AO_PHONE = stringPreferencesKey("ao_phone")
         val AO_SIG_PATH = stringPreferencesKey("ao_sig_path")
         val AO_SIG_LOCKED = booleanPreferencesKey("ao_sig_locked")
+        val AO_SIG_SIZE_LEVEL = intPreferencesKey("ao_sig_size_level")
         val AUTH_USER = stringPreferencesKey("auth_user")
         val AUTH_HASH = stringPreferencesKey("auth_hash")
         val AUTH_SALT = stringPreferencesKey("auth_salt")
@@ -45,7 +53,10 @@ class PreferencesRepository(private val context: Context) {
             name = prefs[Keys.AO_NAME] ?: "",
             phone = prefs[Keys.AO_PHONE] ?: "",
             signaturePath = prefs[Keys.AO_SIG_PATH] ?: "",
-            signatureLocked = prefs[Keys.AO_SIG_LOCKED] ?: false
+            signatureLocked = prefs[Keys.AO_SIG_LOCKED] ?: false,
+            signatureSizeLevel = SignatureSizeHelper.clamp(
+                prefs[Keys.AO_SIG_SIZE_LEVEL] ?: SignatureSizeHelper.DEFAULT_LEVEL
+            )
         )
     }
 
@@ -83,8 +94,14 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.AO_SIG_LOCKED] = locked }
     }
 
+    suspend fun saveAoSignatureSizeLevel(level: Int) {
+        context.dataStore.edit {
+            it[Keys.AO_SIG_SIZE_LEVEL] = SignatureSizeHelper.clamp(level)
+        }
+    }
+
     /**
-     * Registers a local AO account using salted SHA-256 and returns the one-time
+     * Registers a local AO account using PBKDF2-HMAC-SHA256 and returns the one-time
      * 32-hex-character recovery code to be shown on the recovery card.
      */
     suspend fun registerAccount(username: String, password: String): Result<String> {
@@ -97,10 +114,10 @@ class PreferencesRepository(private val context: Context) {
             return Result.failure(IllegalStateException("Akun lokal sudah terdaftar. Gunakan login atau lupa password."))
         }
         val passSalt = randomSaltBase64()
-        val passHash = hashSalted(cleanUser, password, passSalt)
+        val passHash = hashPbkdf2(cleanUser, password, passSalt)
         val recoveryCode = randomHex(16)
         val recSalt = randomSaltBase64()
-        val recHash = hashSalted(cleanUser, recoveryCode, recSalt)
+        val recHash = hashPbkdf2(cleanUser, recoveryCode, recSalt)
 
         context.dataStore.edit {
             it[Keys.AUTH_USER] = cleanUser
@@ -121,8 +138,17 @@ class PreferencesRepository(private val context: Context) {
         if (storedUser.isBlank() || storedHash.isBlank()) {
             return Result.failure(IllegalStateException("Belum ada akun lokal. Silakan daftar akun AO."))
         }
-        val computed = hashSalted(cleanUser, password, storedSalt)
-        return if (cleanUser == storedUser && constantTimeEquals(computed, storedHash)) {
+        val matched = cleanUser == storedUser && verifySecret(cleanUser, password, storedSalt, storedHash)
+        return if (matched) {
+            // Silently upgrade legacy SHA-256 hash to PBKDF2 on successful sign-in
+            if (!storedHash.startsWith(PBKDF2_PREFIX)) {
+                val upgradedSalt = randomSaltBase64()
+                val upgradedHash = hashPbkdf2(cleanUser, password, upgradedSalt)
+                context.dataStore.edit {
+                    it[Keys.AUTH_SALT] = upgradedSalt
+                    it[Keys.AUTH_HASH] = upgradedHash
+                }
+            }
             Result.success(Unit)
         } else {
             Result.failure(IllegalArgumentException("Username atau password salah."))
@@ -146,12 +172,11 @@ class PreferencesRepository(private val context: Context) {
         if (storedUser.isBlank() || cleanUser != storedUser || recHash.isBlank()) {
             return Result.failure(IllegalArgumentException("Kode pemulihan tidak sesuai. Password gagal diubah."))
         }
-        val computedRec = hashSalted(cleanUser, cleanCode, recSalt)
-        if (!constantTimeEquals(computedRec, recHash)) {
+        if (!verifySecret(cleanUser, cleanCode, recSalt, recHash)) {
             return Result.failure(IllegalArgumentException("Kode pemulihan tidak sesuai. Password gagal diubah."))
         }
         val newSalt = randomSaltBase64()
-        val newHash = hashSalted(cleanUser, newPassword, newSalt)
+        val newHash = hashPbkdf2(cleanUser, newPassword, newSalt)
         context.dataStore.edit {
             it[Keys.AUTH_SALT] = newSalt
             it[Keys.AUTH_HASH] = newHash
@@ -171,7 +196,56 @@ class PreferencesRepository(private val context: Context) {
         return bytes.joinToString("") { "%02x".format(it) }
     }
 
-    private fun hashSalted(user: String, secret: String, saltBase64: String): String {
+    private suspend fun verifySecret(user: String, secret: String, saltBase64: String, storedHash: String): Boolean =
+        withContext(Dispatchers.Default) {
+            when {
+                storedHash.startsWith(PBKDF2_SHA256_PREFIX) || storedHash.startsWith(PBKDF2_SHA1_PREFIX) -> {
+                    val isSha256 = storedHash.startsWith(PBKDF2_SHA256_PREFIX)
+                    val parts = storedHash.split("$")
+                    if (parts.size != 3) return@withContext false
+                    val iterations = parts[1].toIntOrNull() ?: return@withContext false
+                    val expectedHex = parts[2]
+                    val algo = if (isSha256) ALGO_SHA256 else ALGO_SHA1
+                    val computedHex = derivePbkdf2Hex(algo, user, secret, saltBase64, iterations)
+                    computedHex.isNotEmpty() && constantTimeEquals(computedHex, expectedHex)
+                }
+                else -> constantTimeEquals(hashLegacySha256(user, secret, saltBase64), storedHash)
+            }
+        }
+
+    private suspend fun hashPbkdf2(user: String, secret: String, saltBase64: String): String =
+        withContext(Dispatchers.Default) {
+            val useSha256 = Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+            val algo = if (useSha256) ALGO_SHA256 else ALGO_SHA1
+            val prefix = if (useSha256) PBKDF2_SHA256_PREFIX else PBKDF2_SHA1_PREFIX
+            val hex = derivePbkdf2Hex(algo, user, secret, saltBase64, PBKDF2_ITERATIONS)
+            "$prefix$PBKDF2_ITERATIONS$$hex"
+        }
+
+    private fun derivePbkdf2Hex(
+        algorithm: String,
+        user: String,
+        secret: String,
+        saltBase64: String,
+        iterations: Int
+    ): String {
+        val saltBytes = try {
+            Base64.decode(saltBase64, Base64.NO_WRAP)
+        } catch (_: Exception) {
+            return ""
+        }
+        val combined = "$user\u0000$secret".toCharArray()
+        val spec = PBEKeySpec(combined, saltBytes, iterations, PBKDF2_KEY_BITS)
+        return try {
+            val factory = SecretKeyFactory.getInstance(algorithm)
+            factory.generateSecret(spec).encoded.joinToString("") { "%02x".format(it) }
+        } finally {
+            spec.clearPassword()
+            combined.fill('\u0000')
+        }
+    }
+
+    private fun hashLegacySha256(user: String, secret: String, saltBase64: String): String {
         val md = MessageDigest.getInstance("SHA-256")
         val payload = "$saltBase64|$user\u0000$secret".toByteArray(Charsets.UTF_8)
         return md.digest(payload).joinToString("") { "%02x".format(it) }
@@ -181,5 +255,15 @@ class PreferencesRepository(private val context: Context) {
         val ba = a.toByteArray(Charsets.UTF_8)
         val bb = b.toByteArray(Charsets.UTF_8)
         return MessageDigest.isEqual(ba, bb)
+    }
+
+    companion object {
+        private const val PBKDF2_PREFIX = "pbkdf2"
+        private const val PBKDF2_SHA256_PREFIX = "pbkdf2$"
+        private const val PBKDF2_SHA1_PREFIX = "pbkdf2s1$"
+        private const val ALGO_SHA256 = "PBKDF2WithHmacSHA256"
+        private const val ALGO_SHA1 = "PBKDF2WithHmacSHA1"
+        private const val PBKDF2_ITERATIONS = 100_000
+        private const val PBKDF2_KEY_BITS = 256
     }
 }

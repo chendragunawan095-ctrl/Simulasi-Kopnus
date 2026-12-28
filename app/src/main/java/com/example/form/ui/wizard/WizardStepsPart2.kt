@@ -438,7 +438,9 @@ fun StepTandaTangan(
                 subtitle = "Otomatis tertempel pada semua formulir nasabah & baris aktif Beda Identitas.",
                 encoded = v(FormKeys.SIG_NASABAH),
                 onSave = { onUpdate(FormKeys.SIG_NASABAH, it) },
-                testTagPrefix = "wizard_nasabah_sig"
+                testTagPrefix = "wizard_nasabah_sig",
+                sizeLevel = com.example.form.util.SignatureSizeHelper.parseLevel(payload[FormKeys.SIG_NASABAH_SIZE]),
+                onSizeLevelChange = { onUpdate(FormKeys.SIG_NASABAH_SIZE, it.toString()) }
             )
             val isTakeOverSig = FormKeys.isTakeOver(payload)
             val spouseDisabled = FormKeys.isSpouseDisabled(payload)
@@ -449,28 +451,36 @@ fun StepTandaTangan(
                 onSave = { onUpdate(FormKeys.SIG_PASANGAN, it) },
                 testTagPrefix = "wizard_pasangan_sig",
                 enabled = !spouseDisabled,
-                disabledMessage = "Dinonaktifkan otomatis untuk status Janda / Duda / tidak menikah."
+                disabledMessage = "Dinonaktifkan otomatis untuk status Janda / Duda / tidak menikah.",
+                sizeLevel = com.example.form.util.SignatureSizeHelper.parseLevel(payload[FormKeys.SIG_PASANGAN_SIZE]),
+                onSizeLevelChange = { onUpdate(FormKeys.SIG_PASANGAN_SIZE, it.toString()) }
             )
             SignatureSlotCard(
                 label = "3. AO (Account Officer)",
                 subtitle = "Pembukaan Rekening (Petugas) & TTU.",
                 encoded = v(FormKeys.SIG_AO),
                 onSave = { onUpdate(FormKeys.SIG_AO, it) },
-                testTagPrefix = "wizard_ao_sig"
+                testTagPrefix = "wizard_ao_sig",
+                sizeLevel = com.example.form.util.SignatureSizeHelper.parseLevel(payload[FormKeys.SIG_AO_SIZE]),
+                onSizeLevelChange = { onUpdate(FormKeys.SIG_AO_SIZE, it.toString()) }
             )
             SignatureSlotCard(
                 label = "4. Admin (Pemeriksa)",
                 subtitle = "Pembukaan Rekening (Diperiksa), Beda Identitas (tengah), & TTPJ (tengah).",
                 encoded = v(FormKeys.SIG_ADMIN),
                 onSave = { onUpdate(FormKeys.SIG_ADMIN, it) },
-                testTagPrefix = "wizard_admin_sig"
+                testTagPrefix = "wizard_admin_sig",
+                sizeLevel = com.example.form.util.SignatureSizeHelper.parseLevel(payload[FormKeys.SIG_ADMIN_SIZE]),
+                onSizeLevelChange = { onUpdate(FormKeys.SIG_ADMIN_SIZE, it.toString()) }
             )
             SignatureSlotCard(
                 label = "5. Kepala Cabang",
                 subtitle = "Aplikasi hal. 2, Pembukaan Rek, TTU, SPM Dantal, Beda Identitas (kanan), TTPJ (kanan), & SPK hal. 3.",
                 encoded = v(FormKeys.SIG_KACAB),
                 onSave = { onUpdate(FormKeys.SIG_KACAB, it) },
-                testTagPrefix = "wizard_kacab_sig"
+                testTagPrefix = "wizard_kacab_sig",
+                sizeLevel = com.example.form.util.SignatureSizeHelper.parseLevel(payload[FormKeys.SIG_KACAB_SIZE]),
+                onSizeLevelChange = { onUpdate(FormKeys.SIG_KACAB_SIZE, it.toString()) }
             )
         }
     }

@@ -119,6 +119,9 @@ class LoanRepository(private val dao: LoanDao) {
                 aoSignature = defaults.aoSignature,
                 adminSignature = defaults.adminSignature,
                 kacabSignature = defaults.kacabSignature,
+                aoSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.aoSigSize),
+                adminSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.adminSigSize),
+                kacabSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.kacabSigSize),
                 updatedAtMillis = System.currentTimeMillis()
             )
         )
@@ -326,6 +329,9 @@ class LoanRepository(private val dao: LoanDao) {
         aoSignature = aoSignature,
         adminSignature = adminSignature,
         kacabSignature = kacabSignature,
+        aoSigSize = com.example.form.util.SignatureSizeHelper.clamp(aoSigSize),
+        adminSigSize = com.example.form.util.SignatureSizeHelper.clamp(adminSigSize),
+        kacabSigSize = com.example.form.util.SignatureSizeHelper.clamp(kacabSigSize),
         updatedAtMillis = updatedAtMillis
     )
 }

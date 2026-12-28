@@ -18,9 +18,20 @@ data class AppUpdateInfo(
     val versionName: String,
     val downloadUrl: String,
     val notes: String = "",
+    val changelog: List<String> = emptyList(),
     val apkSha256: String = "",
-    val apkSizeBytes: Long = 0L
-)
+    val apkSizeBytes: Long = 0L,
+    val signingSha256: String = ""
+) {
+    fun displayChangelog(): List<String> {
+        if (changelog.isNotEmpty()) return changelog
+        return notes
+            .lineSequence()
+            .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+            .filter { it.isNotBlank() }
+            .toList()
+    }
+}
 
 sealed interface UpdateCheckResult {
     data class UpdateAvailable(val info: AppUpdateInfo) : UpdateCheckResult
@@ -117,8 +128,24 @@ object AppUpdateChecker {
         val latestName = json.optString("versionName", "").trim().ifBlank { "Terbaru" }
         val rawDownloadUrl = json.optString("downloadUrl", "").trim().ifBlank { FALLBACK_APK_URL }
         val notes = json.optString("notes", "").trim()
+        val changelogArr = json.optJSONArray("changelog")
+        val changelog = buildList {
+            if (changelogArr != null) {
+                for (i in 0 until changelogArr.length()) {
+                    val item = changelogArr.optString(i, "").trim()
+                    if (item.isNotBlank()) add(item)
+                }
+            }
+            if (isEmpty() && notes.isNotBlank()) {
+                notes.lineSequence()
+                    .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+                    .filter { it.isNotBlank() }
+                    .forEach(::add)
+            }
+        }
         val apkSha256 = json.optString("apkSha256", "").trim().uppercase()
         val apkSizeBytes = json.optLong("apkSizeBytes", 0L).coerceAtLeast(0L)
+        val signingSha256 = json.optString("signingSha256", "").replace(":", "").trim().uppercase()
 
         if (latestCode <= 0 || !isAllowedHttpsUrl(rawDownloadUrl)) {
             return UpdateCheckResult.Error("Informasi pembaruan tidak valid.")
@@ -131,8 +158,10 @@ object AppUpdateChecker {
                     versionName = latestName,
                     downloadUrl = rawDownloadUrl,
                     notes = notes,
+                    changelog = changelog,
                     apkSha256 = apkSha256,
-                    apkSizeBytes = apkSizeBytes
+                    apkSizeBytes = apkSizeBytes,
+                    signingSha256 = signingSha256
                 )
             )
         } else {
@@ -174,12 +203,19 @@ object AppUpdateChecker {
             val runNum = match.groupValues[2].toIntOrNull() ?: return null
             val derivedCode = 100 + runNum
             return if (derivedCode > currentVersionCode) {
+                val releaseBody = release.optString("body", "").trim()
+                val parsedChangelog = releaseBody
+                    .lineSequence()
+                    .map { it.trim().removePrefix("•").removePrefix("-").removePrefix("*").trim() }
+                    .filter { it.isNotBlank() && !it.startsWith("#") }
+                    .toList()
                 UpdateCheckResult.UpdateAvailable(
                     AppUpdateInfo(
                         versionCode = derivedCode,
                         versionName = verName,
                         downloadUrl = apkUrl,
-                        notes = release.optString("body", "").trim()
+                        notes = releaseBody,
+                        changelog = parsedChangelog
                     )
                 )
             } else {

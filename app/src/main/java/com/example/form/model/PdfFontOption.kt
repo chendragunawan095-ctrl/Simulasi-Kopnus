@@ -17,7 +17,7 @@ enum class PdfFontCategory(val label: String) {
 
 enum class PdfInkColor(val id: String, val label: String, val argb: Int) {
     NAVY("navy", "Biru Tua Pena", Color.rgb(12, 28, 56)),
-    BLACK("black", "Hitam Resmi", Color.rgb(20, 22, 26)),
+    BLACK("black", "Hitam Resmi", Color.BLACK),
     ROYAL_BLUE("blue", "Biru Pulpen", Color.rgb(22, 62, 138));
 
     companion object {

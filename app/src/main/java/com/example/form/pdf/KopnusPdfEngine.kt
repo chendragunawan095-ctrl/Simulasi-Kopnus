@@ -4,6 +4,9 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -43,6 +46,50 @@ object KopnusPdfEngine {
     private const val A4_LANDSCAPE_W = 842
     private const val A4_LANDSCAPE_H = 595
     private const val PT_PER_MM = 2.8346457f
+    private const val PRINT_DPI = 300f
+    private const val POINTS_PER_INCH = 72f
+
+    // White-anchored contrast boost (255 -> 255, <=33 -> 0) so thin lines & faint scans print solid
+    // without yellowing white paper or distorting colored logos.
+    private val templateBoostMatrix = ColorMatrix(
+        floatArrayOf(
+            1.15f, 0f, 0f, 0f, -38f,
+            0f, 1.15f, 0f, 0f, -38f,
+            0f, 0f, 1.15f, 0f, -38f,
+            0f, 0f, 0f, 1f, 0f
+        )
+    )
+
+    private fun createTemplatePaint(): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(templateBoostMatrix)
+        }
+
+    private fun renderTemplateForPrint(
+        srcPage: PdfRenderer.Page,
+        drawW: Float,
+        drawH: Float
+    ): Bitmap {
+        val targetW = (drawW / POINTS_PER_INCH * PRINT_DPI).toInt().coerceAtLeast(1)
+        val targetH = (drawH / POINTS_PER_INCH * PRINT_DPI).toInt().coerceAtLeast(1)
+        val maxDims = intArrayOf(3508, 2900, 2400, 1900)
+        var lastError: OutOfMemoryError? = null
+        for (maxDim in maxDims) {
+            val clampFactor = minOf(1f, maxDim.toFloat() / maxOf(targetW, targetH).toFloat())
+            val bmpW = (targetW * clampFactor).toInt().coerceAtLeast(1)
+            val bmpH = (targetH * clampFactor).toInt().coerceAtLeast(1)
+            try {
+                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                return bmp
+            } catch (oom: OutOfMemoryError) {
+                lastError = oom
+                System.gc()
+            }
+        }
+        throw lastError ?: OutOfMemoryError("Tidak cukup memori untuk merender halaman PDF.")
+    }
 
     suspend fun generateMergedPdf(
         context: Context,
@@ -92,31 +139,20 @@ object KopnusPdfEngine {
                                 val canvas = outPage.canvas
                                 canvas.drawColor(Color.WHITE)
 
-                                // High-clarity render scaled cleanly (approx 200 DPI without blowing RAM)
-                                val renderScale = if (isLand) 2.2f else 2.2f
-                                val maxDim = 2200
-                                val rawW = (srcPage.width * renderScale).toInt().coerceAtLeast(1)
-                                val rawH = (srcPage.height * renderScale).toInt().coerceAtLeast(1)
-                                val clampFactor = minOf(1f, maxDim.toFloat() / maxOf(rawW, rawH).toFloat())
-                                val bmpW = (rawW * clampFactor).toInt().coerceAtLeast(1)
-                                val bmpH = (rawH * clampFactor).toInt().coerceAtLeast(1)
+                                val fitScale = minOf(
+                                    pageW.toFloat() / srcPage.width.toFloat(),
+                                    pageH.toFloat() / srcPage.height.toFloat()
+                                )
+                                val drawW = srcPage.width * fitScale
+                                val drawH = srcPage.height * fitScale
+                                val left = (pageW - drawW) / 2f
+                                val top = (pageH - drawH) / 2f
+                                val dest = RectF(left, top, left + drawW, top + drawH)
 
-                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                // Render template at exact 300 DPI relative to final A4 size (with OOM fallback)
+                                val bmp = renderTemplateForPrint(srcPage, drawW, drawH)
                                 try {
-                                    bmp.eraseColor(Color.WHITE)
-                                    srcPage.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
-
-                                    val fitScale = minOf(
-                                        pageW.toFloat() / srcPage.width.toFloat(),
-                                        pageH.toFloat() / srcPage.height.toFloat()
-                                    )
-                                    val drawW = srcPage.width * fitScale
-                                    val drawH = srcPage.height * fitScale
-                                    val left = (pageW - drawW) / 2f
-                                    val top = (pageH - drawH) / 2f
-                                    val dest = RectF(left, top, left + drawW, top + drawH)
-
-                                    canvas.drawBitmap(bmp, null, dest, null)
+                                    canvas.drawBitmap(bmp, null, dest, createTemplatePaint())
 
                                     val pageKey = "${form.code}_p$pageIdx"
                                     val pageElements = mutableListOf<DrawnElementMeta>()

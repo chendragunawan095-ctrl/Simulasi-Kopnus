@@ -4,6 +4,7 @@ import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
 import android.graphics.Color
+import android.graphics.Paint
 import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
@@ -23,6 +24,38 @@ import java.io.FileInputStream
 import java.io.FileOutputStream
 
 object PdfPrintHelper {
+
+    private const val PRINT_DPI = 300f
+    private const val POINTS_PER_INCH = 72f
+
+    private fun createCrispBitmapPaint(): Paint =
+        Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG or Paint.DITHER_FLAG)
+
+    private fun renderHighResPage(
+        src: PdfRenderer.Page,
+        drawW: Float,
+        drawH: Float
+    ): Bitmap {
+        val targetW = (drawW / POINTS_PER_INCH * PRINT_DPI).toInt().coerceAtLeast(1)
+        val targetH = (drawH / POINTS_PER_INCH * PRINT_DPI).toInt().coerceAtLeast(1)
+        val maxDims = intArrayOf(3508, 2900, 2400, 1900)
+        var lastError: OutOfMemoryError? = null
+        for (maxDim in maxDims) {
+            val clampFactor = minOf(1f, maxDim.toFloat() / maxOf(targetW, targetH).toFloat())
+            val bmpW = (targetW * clampFactor).toInt().coerceAtLeast(1)
+            val bmpH = (targetH * clampFactor).toInt().coerceAtLeast(1)
+            try {
+                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                bmp.eraseColor(Color.WHITE)
+                src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
+                return bmp
+            } catch (oom: OutOfMemoryError) {
+                lastError = oom
+                System.gc()
+            }
+        }
+        throw lastError ?: OutOfMemoryError("Tidak cukup memori untuk menyiapkan halaman cetak.")
+    }
 
     fun isPdfAllLandscape(pdfFile: File): Boolean = try {
         ParcelFileDescriptor.open(pdfFile, ParcelFileDescriptor.MODE_READ_ONLY).use { pfd ->
@@ -91,48 +124,41 @@ object PdfPrintHelper {
                     PdfRenderer(pfd).use { renderer ->
                         val pageW = 595
                         val pageH = 842
-                        val maxDim = 2400f
+                        val bmpPaint = createCrispBitmapPaint()
                         for (i in 0 until renderer.pageCount) {
                             renderer.openPage(i).use { src ->
                                 val isLand = src.width > src.height
-                                val scale = minOf(
-                                    maxDim / src.width.toFloat(),
-                                    maxDim / src.height.toFloat()
-                                ).coerceAtLeast(1.5f)
-                                val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
-                                val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
-                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                val fit = if (isLand) {
+                                    minOf(
+                                        pageH.toFloat() / src.width.toFloat(),
+                                        pageW.toFloat() / src.height.toFloat()
+                                    )
+                                } else {
+                                    minOf(
+                                        pageW.toFloat() / src.width.toFloat(),
+                                        pageH.toFloat() / src.height.toFloat()
+                                    )
+                                }
+                                val dw = src.width * fit
+                                val dh = src.height * fit
+                                val bmp = renderHighResPage(src, dw, dh)
                                 try {
-                                    bmp.eraseColor(Color.WHITE)
-                                    src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                     val info = PdfDocument.PageInfo.Builder(pageW, pageH, i + 1).create()
                                     val page = doc.startPage(info)
                                     val canvas = page.canvas
                                     canvas.drawColor(Color.WHITE)
                                     if (isLand) {
-                                        val fit = minOf(
-                                            pageH.toFloat() / src.width.toFloat(),
-                                            pageW.toFloat() / src.height.toFloat()
-                                        )
-                                        val dw = src.width * fit
-                                        val dh = src.height * fit
                                         val left = (pageH - dw) / 2f
                                         val top = (pageW - dh) / 2f
                                         canvas.save()
                                         canvas.translate(0f, pageH.toFloat())
                                         canvas.rotate(-90f)
-                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bmpPaint)
                                         canvas.restore()
                                     } else {
-                                        val fit = minOf(
-                                            pageW.toFloat() / src.width.toFloat(),
-                                            pageH.toFloat() / src.height.toFloat()
-                                        )
-                                        val dw = src.width * fit
-                                        val dh = src.height * fit
                                         val left = (pageW - dw) / 2f
                                         val top = (pageH - dh) / 2f
-                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                        canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bmpPaint)
                                     }
                                     doc.finishPage(page)
                                 } finally {
@@ -178,34 +204,26 @@ object PdfPrintHelper {
                     if (validIndices.isEmpty()) return@withContext null
                     val doc = PdfDocument()
                     try {
+                        val bmpPaint = createCrispBitmapPaint()
                         validIndices.forEachIndexed { outIdx, srcIdx ->
                             renderer.openPage(srcIdx).use { src ->
                                 val isLand = src.width > src.height
                                 val pageW = if (isLand) 842 else 595
                                 val pageH = if (isLand) 595 else 842
-                                val maxDim = 2400f
-                                val scale = minOf(
-                                    maxDim / src.width.toFloat(),
-                                    maxDim / src.height.toFloat()
-                                ).coerceAtLeast(1.5f)
-                                val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
-                                val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
-                                val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                                val fit = minOf(
+                                    pageW.toFloat() / src.width.toFloat(),
+                                    pageH.toFloat() / src.height.toFloat()
+                                )
+                                val dw = src.width * fit
+                                val dh = src.height * fit
+                                val bmp = renderHighResPage(src, dw, dh)
                                 try {
-                                    bmp.eraseColor(Color.WHITE)
-                                    src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                                     val info = PdfDocument.PageInfo.Builder(pageW, pageH, outIdx + 1).create()
                                     val page = doc.startPage(info)
                                     page.canvas.drawColor(Color.WHITE)
-                                    val fit = minOf(
-                                        pageW.toFloat() / src.width.toFloat(),
-                                        pageH.toFloat() / src.height.toFloat()
-                                    )
-                                    val dw = src.width * fit
-                                    val dh = src.height * fit
                                     val left = (pageW - dw) / 2f
                                     val top = (pageH - dh) / 2f
-                                    page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                                    page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bmpPaint)
                                     doc.finishPage(page)
                                     writtenPages++
                                 } finally {
@@ -243,24 +261,19 @@ object PdfPrintHelper {
                     val isLand = src.width > src.height
                     val pageW = if (isLand) 842 else 595
                     val pageH = if (isLand) 595 else 842
-                    val maxDim = 2400f
-                    val scale = minOf(maxDim / src.width.toFloat(), maxDim / src.height.toFloat()).coerceAtLeast(1.5f)
-                    val bmpW = (src.width * scale).toInt().coerceAtLeast(1)
-                    val bmpH = (src.height * scale).toInt().coerceAtLeast(1)
-                    val bmp = Bitmap.createBitmap(bmpW, bmpH, Bitmap.Config.ARGB_8888)
+                    val fit = minOf(pageW.toFloat() / src.width.toFloat(), pageH.toFloat() / src.height.toFloat())
+                    val dw = src.width * fit
+                    val dh = src.height * fit
+                    val bmp = renderHighResPage(src, dw, dh)
+                    val bmpPaint = createCrispBitmapPaint()
                     val doc = PdfDocument()
                     try {
-                        bmp.eraseColor(Color.WHITE)
-                        src.render(bmp, null, null, PdfRenderer.Page.RENDER_MODE_FOR_PRINT)
                         val info = PdfDocument.PageInfo.Builder(pageW, pageH, 1).create()
                         val page = doc.startPage(info)
                         page.canvas.drawColor(Color.WHITE)
-                        val fit = minOf(pageW.toFloat() / src.width.toFloat(), pageH.toFloat() / src.height.toFloat())
-                        val dw = src.width * fit
-                        val dh = src.height * fit
                         val left = (pageW - dw) / 2f
                         val top = (pageH - dh) / 2f
-                        page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), null)
+                        page.canvas.drawBitmap(bmp, null, RectF(left, top, left + dw, top + dh), bmpPaint)
                         doc.finishPage(page)
                         FileOutputStream(outFile).use { fos -> doc.writeTo(fos) }
                     } finally {
@@ -341,6 +354,7 @@ object PdfPrintHelper {
         }
         val attrs = PrintAttributes.Builder()
             .setMediaSize(mediaSize)
+            .setResolution(PrintAttributes.Resolution("kopnus_300dpi", "Tajam (300 DPI)", 300, 300))
             .setColorMode(PrintAttributes.COLOR_MODE_COLOR)
             .setMinMargins(PrintAttributes.Margins.NO_MARGINS)
             .build()

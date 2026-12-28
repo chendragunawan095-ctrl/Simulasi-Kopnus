@@ -287,7 +287,9 @@ fun PdfPreviewScreen(
             abs(a.dxN - b.dxN) > 0.0001f ||
                 abs(a.dyN - b.dyN) > 0.0001f ||
                 abs(a.sizeScale - b.sizeScale) > 0.005f ||
-                abs(a.stepScale - b.stepScale) > 0.005f
+                abs(a.stepScale - b.stepScale) > 0.005f ||
+                a.boldOverride != b.boldOverride ||
+                a.italic != b.italic
         }
     }
 
@@ -411,10 +413,13 @@ fun PdfPreviewScreen(
                             }
                         },
                         onResetElement = { key ->
-                            pendingAdjustments = pendingAdjustments.toMutableMap().apply { remove(key) }
+                            val defaultAdj = calibrationStore.getDefaultPageAdjustments(activePageKey)[key]
+                            pendingAdjustments = pendingAdjustments.toMutableMap().apply {
+                                if (defaultAdj != null) put(key, defaultAdj) else remove(key)
+                            }
                         },
                         onResetPage = {
-                            pendingAdjustments = emptyMap()
+                            pendingAdjustments = calibrationStore.getDefaultPageAdjustments(activePageKey)
                         },
                         onSaveAndApply = {
                             onSavePageAdjustments(activeMeta.pageKey, pendingAdjustments)

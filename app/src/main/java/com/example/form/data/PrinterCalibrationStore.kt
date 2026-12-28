@@ -32,8 +32,13 @@ data class FieldAdjustment(
  * overrides (dx, dy, font scale, boxed-digit spacing), plus preferred PDF font & ink color.
  */
 class PrinterCalibrationStore(context: Context) {
+    private val appContext: Context = context.applicationContext
     private val prefs: SharedPreferences =
-        context.applicationContext.getSharedPreferences("kopnus_printer_cal", Context.MODE_PRIVATE)
+        appContext.getSharedPreferences("kopnus_printer_cal", Context.MODE_PRIVATE)
+
+    init {
+        ensureDefaultPresetSeeded()
+    }
 
     fun getOffsetXMm(formCode: String): Float = prefs.getFloat("${formCode}_x", 0f)
     fun getOffsetYMm(formCode: String): Float = prefs.getFloat("${formCode}_y", 0f)
@@ -50,7 +55,7 @@ class PrinterCalibrationStore(context: Context) {
     }
 
     fun getSelectedFont(): PdfFontOption =
-        PdfFontOption.fromId(prefs.getString(KEY_PDF_FONT, PdfFontOption.KALAM.id))
+        PdfFontOption.fromId(prefs.getString(KEY_PDF_FONT, PdfFontOption.CAVEAT.id))
 
     fun setSelectedFont(option: PdfFontOption) {
         prefs.edit().putString(KEY_PDF_FONT, option.id).apply()
@@ -78,35 +83,24 @@ class PrinterCalibrationStore(context: Context) {
         prefs.edit().putBoolean(KEY_STAMP_KACAB, enabled).apply()
     }
 
+    fun getDefaultPageAdjustments(pageKey: String): Map<String, FieldAdjustment> =
+        loadDefaultPreset().fieldAdjustments[pageKey].orEmpty()
+
     fun getPageAdjustments(pageKey: String): Map<String, FieldAdjustment> {
-        val raw = prefs.getString("$KEY_FIELDS_PREFIX$pageKey", null) ?: return emptyMap()
-        return try {
-            val obj = JSONObject(raw)
-            val out = mutableMapOf<String, FieldAdjustment>()
-            val keys = obj.keys()
-            while (keys.hasNext()) {
-                val k = keys.next()
-                val item = obj.optJSONObject(k) ?: continue
-                val adj = FieldAdjustment(
-                    dxN = item.optDouble("dx", 0.0).toFloat(),
-                    dyN = item.optDouble("dy", 0.0).toFloat(),
-                    sizeScale = item.optDouble("sz", 1.0).toFloat().coerceIn(0.50f, 2.20f),
-                    stepScale = item.optDouble("sp", 1.0).toFloat().coerceIn(0.65f, 1.60f),
-                    boldOverride = item.optInt("bd", 0).coerceIn(-1, 1),
-                    italic = item.optBoolean("it", false)
-                )
-                if (!adj.isDefault()) out[k] = adj
-            }
-            out
-        } catch (_: Exception) {
-            emptyMap()
-        }
+        val raw = prefs.getString("$KEY_FIELDS_PREFIX$pageKey", null)
+            ?: return getDefaultPageAdjustments(pageKey)
+        return parsePageAdjustmentsJson(raw)
     }
 
     fun savePageAdjustments(pageKey: String, adjustments: Map<String, FieldAdjustment>) {
         val filtered = adjustments.filterValues { !it.isDefault() }
         if (filtered.isEmpty()) {
-            prefs.edit().remove("$KEY_FIELDS_PREFIX$pageKey").apply()
+            if (getDefaultPageAdjustments(pageKey).isNotEmpty()) {
+                // Keep explicit empty JSON so clearing a page does not revert to bundled defaults
+                prefs.edit().putString("$KEY_FIELDS_PREFIX$pageKey", "{}").apply()
+            } else {
+                prefs.edit().remove("$KEY_FIELDS_PREFIX$pageKey").apply()
+            }
             return
         }
         val obj = JSONObject()
@@ -320,6 +314,13 @@ class PrinterCalibrationStore(context: Context) {
 
             if (importedFont != null) editor.putString(KEY_PDF_FONT, importedFont.id)
             if (importedInk != null) editor.putString(KEY_PDF_INK, importedInk.id)
+            // Keep imported partial backups faithful by marking omitted bundled-default pages as empty
+            loadDefaultPreset().fieldAdjustments.keys.forEach { defaultPageKey ->
+                if (defaultPageKey !in parsedPages) {
+                    editor.putString("$KEY_FIELDS_PREFIX$defaultPageKey", "{}")
+                }
+            }
+            editor.putInt(KEY_DEFAULT_PRESET_VERSION, DEFAULT_PRESET_VERSION)
             editor.apply()
 
             Result.success(
@@ -336,10 +337,61 @@ class PrinterCalibrationStore(context: Context) {
         }
     }
 
+    private fun ensureDefaultPresetSeeded() {
+        val currentVersion = prefs.getInt(KEY_DEFAULT_PRESET_VERSION, 0)
+        if (currentVersion >= DEFAULT_PRESET_VERSION) return
+        val raw = loadDefaultPresetJson(appContext) ?: return
+        val result = importLayoutBackupJson(raw)
+        if (result.isFailure) {
+            prefs.edit().putInt(KEY_DEFAULT_PRESET_VERSION, DEFAULT_PRESET_VERSION).apply()
+        }
+    }
+
+    private fun loadDefaultPreset(): DefaultLayoutPreset {
+        cachedDefaultPreset?.let { return it }
+        return synchronized(defaultPresetLock) {
+            cachedDefaultPreset?.let { return it }
+            val raw = loadDefaultPresetJson(appContext)
+            val parsed = parseDefaultPreset(raw)
+            cachedDefaultPreset = parsed
+            parsed
+        }
+    }
+
+    private fun parsePageAdjustmentsJson(raw: String): Map<String, FieldAdjustment> {
+        return try {
+            val obj = JSONObject(raw)
+            val out = mutableMapOf<String, FieldAdjustment>()
+            val keys = obj.keys()
+            while (keys.hasNext()) {
+                val k = keys.next()
+                val item = obj.optJSONObject(k) ?: continue
+                val adj = FieldAdjustment(
+                    dxN = safeFiniteFloat(item.optDouble("dx", 0.0), -0.35f, 0.35f, 0f),
+                    dyN = safeFiniteFloat(item.optDouble("dy", 0.0), -0.35f, 0.35f, 0f),
+                    sizeScale = safeFiniteFloat(item.optDouble("sz", 1.0), 0.50f, 2.20f, 1f),
+                    stepScale = safeFiniteFloat(item.optDouble("sp", 1.0), 0.65f, 1.60f, 1f),
+                    boldOverride = item.optInt("bd", 0).coerceIn(-1, 1),
+                    italic = item.optBoolean("it", false)
+                )
+                if (!adj.isDefault()) out[k] = adj
+            }
+            out
+        } catch (_: Exception) {
+            emptyMap()
+        }
+    }
+
     private fun safeFiniteFloat(value: Double, min: Float, max: Float, fallback: Float): Float {
         if (!value.isFinite()) return fallback
         return value.toFloat().coerceIn(min, max)
     }
+
+    private data class DefaultLayoutPreset(
+        val fontId: String = PdfFontOption.CAVEAT.id,
+        val inkId: String = PdfInkColor.BLACK.id,
+        val fieldAdjustments: Map<String, Map<String, FieldAdjustment>> = emptyMap()
+    )
 
     companion object {
         private const val KEY_PDF_FONT = "pdf_font_id"
@@ -348,8 +400,78 @@ class PrinterCalibrationStore(context: Context) {
         private const val KEY_STAMP_ADMIN = "stamp_sig_admin"
         private const val KEY_STAMP_KACAB = "stamp_sig_kacab"
         private const val KEY_FIELDS_PREFIX = "field_adj_"
+        private const val KEY_DEFAULT_PRESET_VERSION = "default_layout_preset_version"
+        private const val DEFAULT_PRESET_ASSET = "default_layout_backup.json"
+        private const val DEFAULT_PRESET_VERSION = 1
         const val BACKUP_FORMAT_ID = "kopnusform_layout_backup"
         private const val BACKUP_VERSION = 1
+
+        private val defaultPresetLock = Any()
+
+        @Volatile
+        private var cachedDefaultPreset: DefaultLayoutPreset? = null
+
+        private fun loadDefaultPresetJson(context: Context): String? {
+            return try {
+                context.assets.open(DEFAULT_PRESET_ASSET).bufferedReader().use { it.readText() }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        private fun parseDefaultPreset(raw: String?): DefaultLayoutPreset {
+            if (raw.isNullOrBlank()) return DefaultLayoutPreset()
+            return try {
+                val root = JSONObject(raw.trim())
+                if (root.optString("format", "") != BACKUP_FORMAT_ID) return DefaultLayoutPreset()
+                val fontId = root.optString("fontId", PdfFontOption.CAVEAT.id)
+                    .ifBlank { PdfFontOption.CAVEAT.id }
+                val inkId = root.optString("inkId", PdfInkColor.BLACK.id)
+                    .ifBlank { PdfInkColor.BLACK.id }
+                val pagesObj = root.optJSONObject("fieldAdjustments")
+                val pagesMap = mutableMapOf<String, Map<String, FieldAdjustment>>()
+                if (pagesObj != null) {
+                    val pageKeys = pagesObj.keys()
+                    while (pageKeys.hasNext()) {
+                        val pageKey = pageKeys.next().trim()
+                        if (pageKey.isEmpty() || pageKey.length > 80) continue
+                        val pageObj = pagesObj.optJSONObject(pageKey) ?: continue
+                        val fieldMap = mutableMapOf<String, FieldAdjustment>()
+                        val fKeys = pageObj.keys()
+                        while (fKeys.hasNext()) {
+                            val fk = fKeys.next().trim()
+                            if (fk.isEmpty() || fk.length > 64) continue
+                            val item = pageObj.optJSONObject(fk) ?: continue
+                            val dx = item.optDouble("dx", 0.0)
+                            val dy = item.optDouble("dy", 0.0)
+                            val sz = item.optDouble("sz", 1.0)
+                            val sp = item.optDouble("sp", 1.0)
+                            val adj = FieldAdjustment(
+                                dxN = if (dx.isFinite()) dx.toFloat().coerceIn(-0.35f, 0.35f) else 0f,
+                                dyN = if (dy.isFinite()) dy.toFloat().coerceIn(-0.35f, 0.35f) else 0f,
+                                sizeScale = if (sz.isFinite()) sz.toFloat().coerceIn(0.50f, 2.20f) else 1f,
+                                stepScale = if (sp.isFinite()) sp.toFloat().coerceIn(0.65f, 1.60f) else 1f,
+                                boldOverride = item.optInt("bd", 0).coerceIn(-1, 1),
+                                italic = item.optBoolean("it", false)
+                            )
+                            if (!adj.isDefault()) {
+                                fieldMap[fk] = adj
+                            }
+                        }
+                        if (fieldMap.isNotEmpty()) {
+                            pagesMap[pageKey] = fieldMap
+                        }
+                    }
+                }
+                DefaultLayoutPreset(
+                    fontId = fontId,
+                    inkId = inkId,
+                    fieldAdjustments = pagesMap
+                )
+            } catch (_: Exception) {
+                DefaultLayoutPreset()
+            }
+        }
     }
 }
 

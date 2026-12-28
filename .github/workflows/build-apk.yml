@@ -157,9 +157,9 @@ jobs:
           if [ -n "${BUILD_TOOLS_DIR}" ] && [ -x "${BUILD_TOOLS_DIR}/apksigner" ]; then
             APKSIGNER_OUT="$("${BUILD_TOOLS_DIR}/apksigner" verify --verbose --print-certs "${APK_FILE}")"
             echo "${APKSIGNER_OUT}"
-            SIGN_SHA256="$(echo "${APKSIGNER_OUT}" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/ {gsub(/[[:space:]]/, "", $2); print toupper($2); exit}' || true)"
+            SIGN_SHA256="$(echo "${APKSIGNER_OUT}" | awk -F'SHA-256 digest: ' '/SHA-256 digest:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print toupper($2); exit}' || true)"
           else
-            SIGN_SHA256="$(keytool -printcert -jarfile "${APK_FILE}" 2>/dev/null | awk -F'SHA256: ' '/SHA256:/ {gsub(/[[:space:]]/, "", $2); print $2; exit}' || true)"
+            SIGN_SHA256="$(keytool -printcert -jarfile "${APK_FILE}" 2>/dev/null | awk -F'SHA256: ' '/SHA256:/ {gsub(/[^0-9A-Fa-f]/, "", $2); print toupper($2); exit}' || true)"
           fi
 
           echo "Signing SHA-256: ${SIGN_SHA256:-unavailable}"

@@ -340,6 +340,15 @@ class PrinterCalibrationStore(context: Context) {
     private fun ensureDefaultPresetSeeded() {
         val currentVersion = prefs.getInt(KEY_DEFAULT_PRESET_VERSION, 0)
         if (currentVersion >= DEFAULT_PRESET_VERSION) return
+        if (currentVersion == 1) {
+            // Upgrade from v1 -> v2: keep all user edits on other pages, clear only the replaced
+            // blurry F4 scan offsets for PEMBUKAAN_REK_p0 so the new vector A4 coordinates align cleanly.
+            prefs.edit()
+                .remove("${KEY_FIELDS_PREFIX}PEMBUKAAN_REK_p0")
+                .putInt(KEY_DEFAULT_PRESET_VERSION, DEFAULT_PRESET_VERSION)
+                .apply()
+            return
+        }
         val raw = loadDefaultPresetJson(appContext) ?: return
         val result = importLayoutBackupJson(raw)
         if (result.isFailure) {
@@ -402,7 +411,7 @@ class PrinterCalibrationStore(context: Context) {
         private const val KEY_FIELDS_PREFIX = "field_adj_"
         private const val KEY_DEFAULT_PRESET_VERSION = "default_layout_preset_version"
         private const val DEFAULT_PRESET_ASSET = "default_layout_backup.json"
-        private const val DEFAULT_PRESET_VERSION = 1
+        private const val DEFAULT_PRESET_VERSION = 2
         const val BACKUP_FORMAT_ID = "kopnusform_layout_backup"
         private const val BACKUP_VERSION = 1
 

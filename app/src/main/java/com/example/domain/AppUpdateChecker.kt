@@ -52,6 +52,8 @@ object AppUpdateChecker {
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/download/latest/version.json"
     private const val RELEASE_API_URL =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    const val RELEASES_LATEST_PAGE_URL =
+        "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val FALLBACK_APK_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest/download/Kopnus-Credit-Assistant.apk"
 

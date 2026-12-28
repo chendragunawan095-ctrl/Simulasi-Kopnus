@@ -119,10 +119,17 @@ object AppIntegrityGuard {
                 // cryptographic signature matching before installing the update.
                 val manifestMatchesInstalled =
                     cleanMetaCert.length == 64 && installedCerts.any { constantTimeEqualsHex(it, cleanMetaCert) }
-                return if (fileSha256Verified && manifestMatchesInstalled) {
-                    Result.success(Unit)
-                } else {
-                    Result.failure(SecurityException("Tanda tangan digital APK tidak dapat diverifikasi."))
+                return when {
+                    fileSha256Verified && manifestMatchesInstalled -> Result.success(Unit)
+                    !fileSha256Verified -> Result.failure(
+                        SecurityException("Tanda tangan APK tidak terbaca & hash rilis tidak tersedia. Silakan unduh dari browser.")
+                    )
+                    cleanMetaCert.length != 64 -> Result.failure(
+                        SecurityException("Sertifikat rilis pada version.json tidak tersedia. Silakan unduh dari browser.")
+                    )
+                    else -> Result.failure(
+                        SecurityException("Sertifikat rilis berbeda dari aplikasi terpasang.")
+                    )
                 }
             }
 

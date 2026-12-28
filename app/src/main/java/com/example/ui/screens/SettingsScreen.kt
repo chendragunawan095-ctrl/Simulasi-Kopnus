@@ -1,7 +1,9 @@
 package com.example.ui.screens
 
+import android.content.Intent
 import android.graphics.Bitmap
 import android.net.Uri
+import androidx.core.net.toUri
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.BorderStroke
@@ -25,6 +27,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.KeyboardArrowRight
+import androidx.compose.material.icons.automirrored.rounded.OpenInNew
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Call
 import androidx.compose.material.icons.rounded.DarkMode
@@ -56,6 +59,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -71,6 +75,7 @@ import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.LinearProgressIndicator
 import com.example.BuildConfig
 import com.example.domain.AoProfile
+import com.example.domain.AppUpdateChecker
 import com.example.domain.AppUpdateInfo
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
 import com.example.domain.DownloadProgress
@@ -1002,6 +1007,7 @@ private fun AppUpdateCard(
                             )
                         }
                     }
+                    val ctx = LocalContext.current
                     OutlinedButton(
                         onClick = {
                             val retry = updateState.retryInfo
@@ -1016,6 +1022,33 @@ private fun AppUpdateCard(
                         Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(if (updateState.retryInfo != null) "Unduh Ulang" else "Coba Lagi", maxLines = 1)
+                    }
+                    if (updateState.retryInfo != null) {
+                        TextButton(
+                            onClick = {
+                                try {
+                                    val intent = Intent(
+                                        Intent.ACTION_VIEW,
+                                        AppUpdateChecker.RELEASES_LATEST_PAGE_URL.toUri()
+                                    ).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                                    ctx.startActivity(intent)
+                                } catch (_: Exception) {
+                                    // No browser available
+                                }
+                            },
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .height(48.dp)
+                                .testTag("open_release_browser_button")
+                        ) {
+                            Icon(
+                                Icons.AutoMirrored.Rounded.OpenInNew,
+                                contentDescription = null,
+                                modifier = Modifier.size(18.dp)
+                            )
+                            Spacer(Modifier.width(8.dp))
+                            Text("Unduh Manual dari Browser", maxLines = 1)
+                        }
                     }
                 }
             }

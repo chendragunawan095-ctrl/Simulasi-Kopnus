@@ -11,6 +11,7 @@ import android.graphics.RectF
 import android.graphics.pdf.PdfDocument
 import android.graphics.pdf.PdfRenderer
 import android.os.ParcelFileDescriptor
+import com.example.BuildConfig
 import com.example.form.data.PrinterCalibrationStore
 import com.example.form.model.KopnusFormType
 import com.example.form.model.PdfFontOption
@@ -113,8 +114,15 @@ object KopnusPdfEngine {
 
             var globalPageNum = 1
             for (form in formsToRender) {
-                // Copy original PDF from assets to cache so PdfRenderer can open a seekable ParcelFileDescriptor
-                val assetCopy = File(context.cacheDir, "tpl_${form.code}.pdf")
+                // Copy original PDF from assets to cache keyed by VERSION_CODE so updated template PDFs
+                // immediately replace older cached templates after every app update.
+                val assetCopyName = "tpl_${form.code}_v${BuildConfig.VERSION_CODE}.pdf"
+                context.cacheDir.listFiles()?.forEach { f ->
+                    if (f.isFile && f.name.startsWith("tpl_${form.code}") && f.name != assetCopyName) {
+                        f.delete()
+                    }
+                }
+                val assetCopy = File(context.cacheDir, assetCopyName)
                 if (!assetCopy.exists() || assetCopy.length() == 0L) {
                     context.assets.open(form.assetFile).use { input ->
                         FileOutputStream(assetCopy).use { output -> input.copyTo(output) }

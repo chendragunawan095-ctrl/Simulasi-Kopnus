@@ -1,3 +1,4 @@
+Mengganti Form Pembukaan Rekening dengan versi terbaru A4 vektor murni (FO-BIS-PDV-042) yang super tajam, lengkap dengan penyesuaian ulang seluruh garis, kotak angka, centang, dan tanda tangan agar presisi serta tidak buram saat dicetak
 Perbaikan verifikasi tanda tangan digital saat update langsung dari aplikasi agar tidak gagal di berbagai tipe HP Android
 Peningkatan ketajaman cetak formulir PDF ke 300 DPI dengan tinta hitam pekat (#000000), penajam garis formulir, dan filter gambar agar hasil print tidak buram atau pucat
 Memperbarui posisi default bawaan formulir A4 (14 halaman, 151 kolom, font Tangan Miring Halus / Caveat, tinta Hitam Resmi) sesuai setelan terbaru

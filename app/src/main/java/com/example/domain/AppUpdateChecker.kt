@@ -33,7 +33,7 @@ private class HttpStatusException(val statusCode: Int, val url: String) :
 
 object AppUpdateChecker {
     private const val REPO_OWNER = "chendragunawan095-ctrl"
-    private const val REPO_NAME = "Simulasikopnus"
+    private const val REPO_NAME = "Simulasi-Kopnus"
 
     private const val VERSION_JSON_LATEST_URL =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest/download/version.json"

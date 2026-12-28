@@ -8,7 +8,7 @@ Proyek **Simulasi Kredit Kopnus** sudah dioptimalkan agar ringan dan cepat diban
 
 ## 1. Membuka Proyek di Code on the Go v26.51
 
-1. Push proyek ini ke GitHub (`chendragunawan095-ctrl/Simulasikopnus`).
+1. Push proyek ini ke GitHub (`chendragunawan095-ctrl/Simulasi-Kopnus`).
 2. Di **Code on the Go v26.51**, pilih **Clone Repository** (atau ekstrak ZIP proyek ke folder `CodeOnTheGoProjects/`).
 3. Buka proyek tersebut, lalu biarkan **Gradle Sync** berjalan sampai selesai (pastikan koneksi internet aktif pada sync pertama untuk mengunduh Room, CameraX, ML Kit OCR, dan ZXing).
 

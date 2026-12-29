@@ -878,7 +878,10 @@ private fun AppUpdateCard(
                             )
                         }
                     }
-                    UpdateChangelogBox(items = updateState.info.displayChangelog())
+                    UpdateChangelogBox(
+                        versionName = updateState.info.versionName,
+                        items = updateState.info.displayChangelog()
+                    )
                     Button(
                         onClick = { onStartDownload(updateState.info) },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
@@ -967,7 +970,10 @@ private fun AppUpdateCard(
                             )
                         }
                     }
-                    UpdateChangelogBox(items = updateState.info.displayChangelog())
+                    UpdateChangelogBox(
+                        versionName = updateState.info.versionName,
+                        items = updateState.info.displayChangelog()
+                    )
                     Button(
                         onClick = { onInstallApk(updateState.apkFile) },
                         colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
@@ -1057,7 +1063,7 @@ private fun AppUpdateCard(
 }
 
 @Composable
-private fun UpdateChangelogBox(items: List<String>) {
+private fun UpdateChangelogBox(versionName: String, items: List<String>) {
     if (items.isEmpty()) return
     Surface(
         color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
@@ -1072,7 +1078,7 @@ private fun UpdateChangelogBox(items: List<String>) {
             verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Text(
-                text = "Catatan Pembaruan:",
+                text = "Yang Baru di v$versionName:",
                 style = MaterialTheme.typography.labelMedium,
                 fontWeight = FontWeight.Bold,
                 color = MaterialTheme.colorScheme.onSurface

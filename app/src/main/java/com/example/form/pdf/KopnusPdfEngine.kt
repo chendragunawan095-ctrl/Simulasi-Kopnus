@@ -114,9 +114,9 @@ object KopnusPdfEngine {
 
             var globalPageNum = 1
             for (form in formsToRender) {
-                // Copy original PDF from assets to cache keyed by VERSION_CODE so updated template PDFs
-                // immediately replace older cached templates after every app update.
-                val assetCopyName = "tpl_${form.code}_v${BuildConfig.VERSION_CODE}.pdf"
+                // Copy original PDF from assets to cache keyed by VERSION_CODE + template rev so updated
+                // template PDFs immediately replace older cached templates after every update.
+                val assetCopyName = "tpl_${form.code}_v${BuildConfig.VERSION_CODE}_r3.pdf"
                 context.cacheDir.listFiles()?.forEach { f ->
                     if (f.isFile && f.name.startsWith("tpl_${form.code}") && f.name != assetCopyName) {
                         f.delete()

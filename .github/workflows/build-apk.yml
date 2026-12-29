@@ -175,8 +175,13 @@ jobs:
           notes_path = pathlib.Path("release-notes.txt")
           changelog = []
           if notes_path.exists():
-              for line in notes_path.read_text(encoding="utf-8").splitlines():
-                  cleaned = line.strip().lstrip("•-*").strip()
+              for raw_line in notes_path.read_text(encoding="utf-8").splitlines():
+                  stripped = raw_line.strip()
+                  if not stripped or stripped.startswith("#"):
+                      continue
+                  if stripped.startswith("---"):
+                      break
+                  cleaned = stripped.lstrip("•-*").strip()
                   if cleaned:
                       changelog.append(cleaned)
 

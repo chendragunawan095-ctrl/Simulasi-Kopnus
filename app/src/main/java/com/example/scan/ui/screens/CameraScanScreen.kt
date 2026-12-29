@@ -23,7 +23,6 @@ import androidx.compose.foundation.gestures.detectTapGestures
 import androidx.compose.ui.input.pointer.pointerInput
 import java.util.concurrent.TimeUnit
 import androidx.compose.animation.AnimatedContent
-import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.BorderStroke
@@ -54,9 +53,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
-import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.FlashAuto
 import androidx.compose.material.icons.rounded.FlashOff
 import androidx.compose.material.icons.rounded.FlashOn
@@ -71,7 +70,6 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
-import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
@@ -114,9 +112,12 @@ import java.util.concurrent.Executors
 
 private enum class CapturePhase {
     SEARCHING,
-    STABILIZING,
+    ALIGNING,
+    READY,
     WAITING_PAPER_CHANGE,
 }
+
+private val ReadyGreen = Color(0xFF22C55E)
 
 private val TARGET_PAGE_OPTIONS = listOf(0, 5, 7, 10, 15)
 
@@ -204,7 +205,6 @@ private fun LiveDocumentCameraContent(
 
     var flashMode by remember { mutableIntStateOf(ImageCapture.FLASH_MODE_AUTO) }
     var showGrid by remember { mutableStateOf(false) }
-    var autoCapture by remember(defaultAutoCapture) { mutableStateOf(defaultAutoCapture) }
     var targetPages by remember { mutableIntStateOf(0) } // 0 = Bebas
     var isTakingPhoto by remember { mutableStateOf(false) }
     var flashFeedback by remember { mutableStateOf(false) }
@@ -215,12 +215,7 @@ private fun LiveDocumentCameraContent(
     var lastCapturedHash by remember { mutableStateOf<Long?>(null) }
     var paperRemovedSinceMs by remember { mutableLongStateOf(0L) }
     var stableSinceMs by remember { mutableLongStateOf(0L) }
-    var stableProgress by remember { mutableStateOf(0f) }
     var lastFrameTime by remember { mutableLongStateOf(0L) }
-
-    // Track idle time after at least 1 page captured for gentle auto-stop countdown
-    var lastActivityMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
-    var idleCountdownSec by remember { mutableStateOf<Int?>(null) }
 
     var captureResolutionLabel by remember { mutableStateOf<String?>(null) }
     var activeCamera by remember { mutableStateOf<Camera?>(null) }
@@ -260,37 +255,7 @@ private fun LiveDocumentCameraContent(
         }
     }
 
-    // Idle auto-stop countdown (only when Auto mode ON, >= 1 page captured, target is Bebas, and no paper locked)
-    LaunchedEffect(autoCapture, draftPages.size, targetPages, isTakingPhoto, isProcessing) {
-        if (!autoCapture || draftPages.isEmpty() || targetPages > 0) {
-            idleCountdownSec = null
-            return@LaunchedEffect
-        }
-        while (true) {
-            delay(500)
-            if (isTakingPhoto || isProcessing || capturePhase == CapturePhase.STABILIZING) {
-                lastActivityMs = System.currentTimeMillis()
-                idleCountdownSec = null
-                continue
-            }
-            val idleMs = System.currentTimeMillis() - lastActivityMs
-            when {
-                idleMs >= 13_000L -> {
-                    idleCountdownSec = null
-                    onOpenReview()
-                    break
-                }
-                idleMs >= 8_000L -> {
-                    idleCountdownSec = ((13_000L - idleMs) / 1000L).toInt().coerceIn(1, 5)
-                }
-                else -> {
-                    idleCountdownSec = null
-                }
-            }
-        }
-    }
-
-    // Auto-stop immediately when target page count is reached
+    // Auto-stop only when a user-selected target page count is reached
     LaunchedEffect(draftPages.size, targetPages) {
         if (targetPages > 0 && draftPages.size >= targetPages && !isTakingPhoto && !isProcessing) {
             delay(280)
@@ -302,8 +267,6 @@ private fun LiveDocumentCameraContent(
         if (isTakingPhoto || isProcessing) return
         isTakingPhoto = true
         flashFeedback = true
-        idleCountdownSec = null
-        lastActivityMs = System.currentTimeMillis()
         haptic.performHapticFeedback(HapticFeedbackType.LongPress)
 
         val outFile = createCaptureFile()
@@ -320,8 +283,6 @@ private fun LiveDocumentCameraContent(
                     capturePhase = CapturePhase.WAITING_PAPER_CHANGE
                     paperRemovedSinceMs = 0L
                     stableSinceMs = 0L
-                    stableProgress = 0f
-                    lastActivityMs = System.currentTimeMillis()
                     onCaptured(outFile, quadSnapshot)
                 }
 
@@ -401,11 +362,10 @@ private fun LiveDocumentCameraContent(
                                     if (!hasPaper) {
                                         detectedQuad = null
                                         stableSinceMs = 0L
-                                        stableProgress = 0f
                                         if (capturePhase == CapturePhase.WAITING_PAPER_CHANGE) {
                                             if (paperRemovedSinceMs == 0L) paperRemovedSinceMs = now
                                             if (now - paperRemovedSinceMs >= 420L) {
-                                                // Paper lifted -> ready for next sheet!
+                                                // Paper lifted -> ready to align next sheet
                                                 lastCapturedHash = null
                                                 capturePhase = CapturePhase.SEARCHING
                                                 paperRemovedSinceMs = 0L
@@ -426,42 +386,32 @@ private fun LiveDocumentCameraContent(
                                     }
                                     detectedQuad = smoothed
 
-                                    // Check anti-duplicate fingerprint lock
+                                    // Visual hint if same sheet is still in front of lens (never blocks manual shutter)
                                     val capturedHash = lastCapturedHash
                                     if (capturePhase == CapturePhase.WAITING_PAPER_CHANGE && capturedHash != null) {
                                         val diff = DocumentEdgeDetector.hammingDistance(capturedHash, frameHash)
                                         if (diff < 12) {
-                                            // Still the same sheet! Keep waiting so it won't double-scan.
                                             stableSinceMs = 0L
-                                            stableProgress = 0f
                                             return@execute
                                         } else {
-                                            // Brand-new sheet detected!
                                             lastCapturedHash = null
-                                            capturePhase = CapturePhase.STABILIZING
-                                            lastActivityMs = now
+                                            capturePhase = CapturePhase.ALIGNING
                                         }
                                     }
 
-                                    lastActivityMs = now
+                                    // Manual-only mode: evaluate document readiness (never auto-capture)
                                     val isSteady = prev != null && prev.averageCornerDelta(rawQuad) < 0.036f
-                                    if (isSteady && autoCapture && !isTakingPhoto && !isProcessing) {
-                                        capturePhase = CapturePhase.STABILIZING
+                                    if (isSteady) {
                                         if (stableSinceMs == 0L) stableSinceMs = now
                                         val elapsed = now - stableSinceMs
-                                        val prog = (elapsed / 1150f).coerceIn(0f, 1f)
-                                        stableProgress = prog
-                                        if (prog >= 1f) {
-                                            stableSinceMs = 0L
-                                            stableProgress = 0f
-                                            triggerCapture()
+                                        capturePhase = if (elapsed >= 350L) {
+                                            CapturePhase.READY
+                                        } else {
+                                            CapturePhase.ALIGNING
                                         }
                                     } else {
-                                        if (capturePhase != CapturePhase.WAITING_PAPER_CHANGE) {
-                                            capturePhase = CapturePhase.SEARCHING
-                                        }
                                         stableSinceMs = 0L
-                                        stableProgress = 0f
+                                        capturePhase = CapturePhase.ALIGNING
                                     }
                                 }
                             }
@@ -527,9 +477,8 @@ private fun LiveDocumentCameraContent(
 
         LiveEdgeOverlay(
             quad = detectedQuad,
-            isWaitingChange = capturePhase == CapturePhase.WAITING_PAPER_CHANGE,
+            phase = capturePhase,
             showGrid = showGrid,
-            stableProgress = stableProgress,
             modifier = Modifier.fillMaxSize(),
         )
 
@@ -582,20 +531,12 @@ private fun LiveDocumentCameraContent(
                     }
                 }
 
-                // Auto/Manual toggle
+                // Fixed Manual Mode badge (auto-capture disabled)
                 Surface(
-                    onClick = {
-                        autoCapture = !autoCapture
-                        lastActivityMs = System.currentTimeMillis()
-                        idleCountdownSec = null
-                    },
                     shape = RoundedCornerShape(20.dp),
-                    color = if (autoCapture) OrangeVibrant.copy(alpha = 0.92f) else Color.Black.copy(alpha = 0.55f),
-                    border = BorderStroke(
-                        1.dp,
-                        if (autoCapture) Color.White.copy(alpha = 0.5f) else Color.White.copy(alpha = 0.25f),
-                    ),
-                    modifier = Modifier.testTag("camera_auto_toggle"),
+                    color = Color.Black.copy(alpha = 0.60f),
+                    border = BorderStroke(1.dp, Color.White.copy(alpha = 0.28f)),
+                    modifier = Modifier.testTag("camera_manual_badge"),
                 ) {
                     Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 9.dp),
@@ -603,17 +544,15 @@ private fun LiveDocumentCameraContent(
                         horizontalArrangement = Arrangement.spacedBy(6.dp),
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.AutoAwesome,
+                            imageVector = Icons.Rounded.CameraAlt,
                             contentDescription = null,
-                            tint = if (autoCapture) Color(0xFF2B1000) else Color.White,
+                            tint = OrangeVibrant,
                             modifier = Modifier.size(16.dp),
                         )
                         Text(
-                            text = stringResource(
-                                if (autoCapture) R.string.camera_auto_mode else R.string.camera_manual_mode,
-                            ),
+                            text = stringResource(R.string.camera_manual_mode),
                             style = MaterialTheme.typography.labelLarge,
-                            color = if (autoCapture) Color(0xFF2B1000) else Color.White,
+                            color = Color.White,
                         )
                     }
                 }
@@ -733,79 +672,70 @@ private fun LiveDocumentCameraContent(
 
             Spacer(Modifier.height(8.dp))
 
-            // Smart Edge & Anti-Duplicate Status Pill
-            val statusText = when {
-                capturePhase == CapturePhase.WAITING_PAPER_CHANGE ->
+            // Document Readiness Status Pill (Belum Siap / Menyesuaikan / Berkas Siap)
+            val statusText = when (capturePhase) {
+                CapturePhase.WAITING_PAPER_CHANGE ->
                     "Halaman ${draftPages.size} tersimpan — ganti kertas"
-                stableProgress > 0.15f ->
+                CapturePhase.READY ->
                     stringResource(R.string.camera_status_auto_capturing)
-                detectedQuad != null ->
+                CapturePhase.ALIGNING ->
                     stringResource(R.string.camera_status_detected)
-                else ->
+                CapturePhase.SEARCHING ->
                     stringResource(R.string.camera_status_searching)
             }
             AnimatedContent(targetState = statusText, label = "scan_status") { label ->
                 Surface(
                     shape = RoundedCornerShape(20.dp),
-                    color = when {
-                        capturePhase == CapturePhase.WAITING_PAPER_CHANGE -> Color(0xFFD97706).copy(alpha = 0.92f)
-                        detectedQuad != null -> Color(0xFF0B1F3A).copy(alpha = 0.88f)
-                        else -> Color.Black.copy(alpha = 0.56f)
+                    color = when (capturePhase) {
+                        CapturePhase.READY -> ReadyGreen.copy(alpha = 0.94f)
+                        CapturePhase.WAITING_PAPER_CHANGE -> Color(0xFFD97706).copy(alpha = 0.92f)
+                        CapturePhase.ALIGNING -> Color(0xFF0B1F3A).copy(alpha = 0.90f)
+                        CapturePhase.SEARCHING -> Color.Black.copy(alpha = 0.62f)
                     },
-                ) {
-                    Text(
-                        text = label,
-                        style = MaterialTheme.typography.labelMedium,
-                        color = when {
-                            capturePhase == CapturePhase.WAITING_PAPER_CHANGE -> Color.White
-                            detectedQuad != null -> OrangeVibrant
-                            else -> Color.White
+                    border = BorderStroke(
+                        1.dp,
+                        when (capturePhase) {
+                            CapturePhase.READY -> Color.White.copy(alpha = 0.45f)
+                            CapturePhase.ALIGNING -> OrangeVibrant.copy(alpha = 0.6f)
+                            else -> Color.White.copy(alpha = 0.22f)
                         },
+                    ),
+                    modifier = Modifier.testTag("camera_ready_status"),
+                ) {
+                    Row(
                         modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp),
-                    )
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    ) {
+                        if (capturePhase == CapturePhase.READY) {
+                            Icon(
+                                imageVector = Icons.Rounded.CheckCircle,
+                                contentDescription = "Berkas siap difoto",
+                                tint = Color(0xFF052E16),
+                                modifier = Modifier.size(16.dp),
+                            )
+                        }
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            color = when (capturePhase) {
+                                CapturePhase.READY -> Color(0xFF052E16)
+                                CapturePhase.WAITING_PAPER_CHANGE -> Color.White
+                                CapturePhase.ALIGNING -> OrangeVibrant
+                                CapturePhase.SEARCHING -> Color.White
+                            },
+                        )
+                    }
                 }
             }
         }
 
-        // Bottom Area: Idle auto-stop banner + Target selector + Shutter Bar
+        // Bottom Area: Target selector + Manual Shutter Bar
         Column(
             modifier = Modifier
                 .fillMaxWidth()
                 .align(Alignment.BottomCenter),
         ) {
-            AnimatedVisibility(visible = idleCountdownSec != null) {
-                Surface(
-                    color = Color(0xFF0B1F3A).copy(alpha = 0.94f),
-                    shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, OrangeVibrant.copy(alpha = 0.55f)),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 8.dp),
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(start = 14.dp, end = 6.dp, top = 6.dp, bottom = 6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Text(
-                            text = "Tidak ada kertas baru — selesai dalam ${idleCountdownSec ?: 0}d",
-                            style = MaterialTheme.typography.labelMedium,
-                            color = Color.White,
-                            modifier = Modifier.weight(1f),
-                        )
-                        TextButton(
-                            onClick = {
-                                lastActivityMs = System.currentTimeMillis()
-                                idleCountdownSec = null
-                            },
-                        ) {
-                            Text("Tetap Lanjut", color = OrangeVibrant)
-                        }
-                    }
-                }
-            }
-
             Surface(
                 color = Color.Black.copy(alpha = 0.66f),
                 modifier = Modifier.fillMaxWidth(),
@@ -833,11 +763,7 @@ private fun LiveDocumentCameraContent(
                         items(TARGET_PAGE_OPTIONS) { count ->
                             val selected = targetPages == count
                             Surface(
-                                onClick = {
-                                    targetPages = count
-                                    lastActivityMs = System.currentTimeMillis()
-                                    idleCountdownSec = null
-                                },
+                                onClick = { targetPages = count },
                                 shape = RoundedCornerShape(12.dp),
                                 color = if (selected) OrangeVibrant else Color.White.copy(alpha = 0.14f),
                                 modifier = Modifier.testTag("camera_target_$count"),
@@ -884,28 +810,23 @@ private fun LiveDocumentCameraContent(
                             )
                         }
 
-                        // Shutter Button
+                        // Manual Shutter Button (green glow when Ready)
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
                                 .size(82.dp)
                                 .testTag("camera_shutter_button"),
                         ) {
-                            if (stableProgress > 0f) {
-                                CircularProgressIndicator(
-                                    progress = { stableProgress },
-                                    strokeWidth = 4.dp,
-                                    color = OrangeVibrant,
-                                    trackColor = Color.White.copy(alpha = 0.25f),
-                                    modifier = Modifier.size(80.dp),
-                                )
-                            }
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(70.dp)
+                                    .size(72.dp)
                                     .clip(CircleShape)
-                                    .border(3.dp, Color.White, CircleShape)
+                                    .border(
+                                        width = if (capturePhase == CapturePhase.READY) 4.dp else 3.dp,
+                                        color = if (capturePhase == CapturePhase.READY) ReadyGreen else Color.White,
+                                        shape = CircleShape,
+                                    )
                                     .clickable(enabled = !isTakingPhoto && !isProcessing) { triggerCapture() }
                                     .padding(6.dp),
                             ) {
@@ -914,10 +835,11 @@ private fun LiveDocumentCameraContent(
                                         .fillMaxSize()
                                         .clip(CircleShape)
                                         .background(
-                                            when {
-                                                capturePhase == CapturePhase.WAITING_PAPER_CHANGE -> Color(0xFFFBBF24)
-                                                detectedQuad != null -> OrangeVibrant
-                                                else -> Color.White
+                                            when (capturePhase) {
+                                                CapturePhase.READY -> ReadyGreen
+                                                CapturePhase.WAITING_PAPER_CHANGE -> Color(0xFFFBBF24)
+                                                CapturePhase.ALIGNING -> OrangeVibrant
+                                                CapturePhase.SEARCHING -> Color.White
                                             },
                                         ),
                                     contentAlignment = Alignment.Center,
@@ -925,7 +847,7 @@ private fun LiveDocumentCameraContent(
                                     if (isTakingPhoto || isProcessing) {
                                         CircularProgressIndicator(
                                             strokeWidth = 2.5.dp,
-                                            color = Color(0xFF2B1000),
+                                            color = Color(0xFF052E16),
                                             modifier = Modifier.size(24.dp),
                                         )
                                     }
@@ -990,14 +912,21 @@ private fun LiveDocumentCameraContent(
 @Composable
 private fun LiveEdgeOverlay(
     quad: DocumentQuad?,
-    isWaitingChange: Boolean,
+    phase: CapturePhase,
     showGrid: Boolean,
-    stableProgress: Float,
     modifier: Modifier = Modifier,
 ) {
-    val lineColor = if (isWaitingChange) Color(0xFFFBBF24) else OrangeVibrant
+    val lineColor = when (phase) {
+        CapturePhase.READY -> ReadyGreen
+        CapturePhase.WAITING_PAPER_CHANGE -> Color(0xFFFBBF24)
+        else -> OrangeVibrant
+    }
     val glowAlpha by animateFloatAsState(
-        targetValue = if (quad != null) 0.20f + stableProgress * 0.16f else 0f,
+        targetValue = when {
+            quad == null -> 0f
+            phase == CapturePhase.READY -> 0.26f
+            else -> 0.16f
+        },
         animationSpec = spring(),
         label = "quad_glow",
     )

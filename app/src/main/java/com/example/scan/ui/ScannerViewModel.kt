@@ -17,6 +17,8 @@ import com.example.scan.scanner.PdfQuality
 import com.example.scan.scanner.ScanFilter
 import com.example.scan.scanner.SortOption
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -90,6 +92,7 @@ class ScannerViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     private val _pendingScanDocType = MutableStateFlow("karip")
     private val _editingDocument = MutableStateFlow<ScannedDocument?>(null)
+    private var downloadsSyncJob: Job? = null
 
     val draftState: StateFlow<DraftSessionState> = _draft.asStateFlow()
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
@@ -626,6 +629,23 @@ class ScannerViewModel(
             repository.deleteDocument(doc)
             _snackbarMessage.value = "Dokumen dihapus."
             onDeleted?.invoke()
+        }
+    }
+
+    fun scheduleDownloadsSync() {
+        downloadsSyncJob?.cancel()
+        downloadsSyncJob = viewModelScope.launch {
+            delay(450L)
+            syncDeletedDeviceFiles(notifyIfRemoved = true)
+        }
+    }
+
+    fun syncDeletedDeviceFiles(notifyIfRemoved: Boolean = false) {
+        viewModelScope.launch {
+            val removed = runCatching { repository.syncDeletedDeviceFiles() }.getOrDefault(0)
+            if (removed > 0 && notifyIfRemoved) {
+                _snackbarMessage.value = "$removed PDF yang dihapus dari HP telah dihapus dari Arsip."
+            }
         }
     }
 

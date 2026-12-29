@@ -1,9 +1,6 @@
 package com.example.scan.ui.screens
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
@@ -22,14 +19,13 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
-import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.grid.GridCells
+import androidx.compose.foundation.lazy.grid.GridItemSpan
 import androidx.compose.foundation.lazy.grid.LazyVerticalGrid
 import androidx.compose.foundation.lazy.grid.items
 import androidx.compose.foundation.lazy.items
@@ -61,6 +57,7 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -217,210 +214,246 @@ fun HomeScreen(
                 onExitScan = onExitScan,
             )
 
-            // Centered body container (responsive up to 720.dp on tablets)
+            // Centered fully-scrollable body (responsive up to 720.dp on tablets)
             Box(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth(),
                 contentAlignment = Alignment.TopCenter,
             ) {
-                Column(
+                LazyVerticalGrid(
+                    columns = GridCells.Adaptive(minSize = 156.dp),
+                    contentPadding = PaddingValues(
+                        start = 16.dp,
+                        end = 16.dp,
+                        top = 12.dp,
+                        bottom = 28.dp,
+                    ),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                    verticalArrangement = Arrangement.spacedBy(12.dp),
                     modifier = Modifier
                         .fillMaxSize()
                         .widthIn(max = 720.dp)
-                        .padding(horizontal = 16.dp),
+                        .testTag("home_archive_scroll"),
                 ) {
-                    // Overlapping floating Active Folder & Quick Action Hub
                     if (!isSelectionMode) {
-                        FloatingFolderActionHub(
-                            activeFolderName = uiState.activeFolderName,
-                            documentsCount = uiState.documents.size,
-                            onOpenFolderDialog = { showFolderDialog = true },
-                            onStartScan = onStartScan,
-                            onOpenIdCardMerge = onOpenIdCardMerge,
-                            onQuickSendWhatsApp = {
-                                val label = uiState.selectedFolderFilter ?: uiState.activeFolderName
-                                onSendToWhatsAppAdmin(uiState.documents, label)
-                            },
-                            onEnterSelectionMode = {
-                                isSelectionMode = true
-                                selectedIds = emptySet()
-                            },
-                            modifier = Modifier.offset(y = (-22).dp),
-                        )
-                        if (uiState.checklistFolderName.isNotBlank() && uiState.checklistItems.isNotEmpty()) {
-                            FolderChecklistCard(
-                                folderName = uiState.checklistFolderName,
-                                items = uiState.checklistItems,
-                                onItemClick = onChecklistItemClick,
-                                modifier = Modifier
-                                    .offset(y = (-14).dp)
-                                    .padding(bottom = 2.dp),
+                        item(
+                            key = "header_folder_hub",
+                            span = { GridItemSpan(maxLineSpan) },
+                        ) {
+                            FloatingFolderActionHub(
+                                activeFolderName = uiState.activeFolderName,
+                                documentsCount = uiState.documents.size,
+                                onOpenFolderDialog = { showFolderDialog = true },
+                                onStartScan = onStartScan,
+                                onOpenIdCardMerge = onOpenIdCardMerge,
+                                onQuickSendWhatsApp = {
+                                    val label = uiState.selectedFolderFilter ?: uiState.activeFolderName
+                                    onSendToWhatsAppAdmin(uiState.documents, label)
+                                },
+                                onEnterSelectionMode = {
+                                    isSelectionMode = true
+                                    selectedIds = emptySet()
+                                },
                             )
                         }
-                    } else {
-                        Spacer(Modifier.height(12.dp))
+                        if (uiState.checklistFolderName.isNotBlank() && uiState.checklistItems.isNotEmpty()) {
+                            item(
+                                key = "header_checklist",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                FolderChecklistCard(
+                                    folderName = uiState.checklistFolderName,
+                                    items = uiState.checklistItems,
+                                    onItemClick = onChecklistItemClick,
+                                )
+                            }
+                        }
                     }
 
                     // Folder Filter Chips
                     if (uiState.folders.isNotEmpty()) {
-                        LazyRow(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .offset(y = if (!isSelectionMode) (-10).dp else 0.dp),
+                        item(
+                            key = "header_folder_chips",
+                            span = { GridItemSpan(maxLineSpan) },
                         ) {
-                            item {
-                                FilterChip(
-                                    selected = uiState.selectedFolderFilter == null,
-                                    onClick = { onSelectFolderFilter(null) },
-                                    label = {
-                                        Text(
-                                            text = "Semua (${uiState.allDocumentsCount})",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = FontWeight.SemiBold,
-                                            ),
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
+                            LazyRow(
+                                horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                modifier = Modifier.fillMaxWidth(),
+                            ) {
+                                item {
+                                    FilterChip(
                                         selected = uiState.selectedFolderFilter == null,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                                )
-                            }
-                            items(uiState.folders, key = { it.name }) { folder ->
-                                val selected = uiState.selectedFolderFilter.equals(folder.name, ignoreCase = true)
-                                FilterChip(
-                                    selected = selected,
-                                    onClick = { onSelectFolderFilter(if (selected) null else folder.name) },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = Icons.Rounded.Folder,
-                                            contentDescription = null,
-                                            tint = if (selected) {
-                                                MaterialTheme.colorScheme.onPrimary
-                                            } else {
-                                                MaterialTheme.colorScheme.secondary
-                                            },
-                                            modifier = Modifier.size(16.dp),
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = "${folder.name} (${folder.docCount})",
-                                            style = MaterialTheme.typography.labelMedium.copy(
-                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            ),
-                                        )
-                                    },
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = MaterialTheme.colorScheme.primary,
-                                        selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
-                                    ),
-                                    border = FilterChipDefaults.filterChipBorder(
-                                        enabled = true,
+                                        onClick = { onSelectFolderFilter(null) },
+                                        label = {
+                                            Text(
+                                                text = "Semua (${uiState.allDocumentsCount})",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                ),
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = uiState.selectedFolderFilter == null,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                    )
+                                }
+                                items(uiState.folders, key = { it.name }) { folder ->
+                                    val selected = uiState.selectedFolderFilter.equals(folder.name, ignoreCase = true)
+                                    FilterChip(
                                         selected = selected,
-                                        borderColor = MaterialTheme.colorScheme.outlineVariant,
-                                    ),
-                                    modifier = Modifier.testTag("folder_chip_${folder.name}"),
-                                )
+                                        onClick = { onSelectFolderFilter(if (selected) null else folder.name) },
+                                        leadingIcon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Folder,
+                                                contentDescription = null,
+                                                tint = if (selected) {
+                                                    MaterialTheme.colorScheme.onPrimary
+                                                } else {
+                                                    MaterialTheme.colorScheme.secondary
+                                                },
+                                                modifier = Modifier.size(16.dp),
+                                            )
+                                        },
+                                        label = {
+                                            Text(
+                                                text = "${folder.name} (${folder.docCount})",
+                                                style = MaterialTheme.typography.labelMedium.copy(
+                                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                ),
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.primary,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onPrimary,
+                                        ),
+                                        border = FilterChipDefaults.filterChipBorder(
+                                            enabled = true,
+                                            selected = selected,
+                                            borderColor = MaterialTheme.colorScheme.outlineVariant,
+                                        ),
+                                        modifier = Modifier.testTag("folder_chip_${folder.name}"),
+                                    )
+                                }
                             }
                         }
                     }
 
-                    // Search + Section Toolbar when documents exist
-                    AnimatedVisibility(
-                        visible = uiState.allDocumentsCount > 0 || uiState.searchQuery.isNotBlank(),
-                        enter = fadeIn(),
-                        exit = fadeOut(),
-                    ) {
-                        Column(
-                            modifier = Modifier.offset(y = if (!isSelectionMode) (-6).dp else 0.dp),
+                    // Search + Arsip PDF Section Header + Sort Chips
+                    if (uiState.allDocumentsCount > 0 || uiState.searchQuery.isNotBlank()) {
+                        item(
+                            key = "header_search_and_toolbar",
+                            span = { GridItemSpan(maxLineSpan) },
                         ) {
-                            OutlinedTextField(
-                                value = uiState.searchQuery,
-                                onValueChange = onSearchChange,
-                                placeholder = {
-                                    Text(
-                                        text = stringResource(R.string.search_documents_hint),
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                    )
-                                },
-                                leadingIcon = {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Search,
-                                        contentDescription = null,
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                },
-                                trailingIcon = {
-                                    if (uiState.searchQuery.isNotEmpty()) {
-                                        IconButton(onClick = { onSearchChange("") }) {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Close,
-                                                contentDescription = "Hapus pencarian",
-                                            )
+                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                OutlinedTextField(
+                                    value = uiState.searchQuery,
+                                    onValueChange = onSearchChange,
+                                    placeholder = {
+                                        Text(
+                                            text = stringResource(R.string.search_documents_hint),
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                        )
+                                    },
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.Search,
+                                            contentDescription = null,
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    },
+                                    trailingIcon = {
+                                        if (uiState.searchQuery.isNotEmpty()) {
+                                            IconButton(onClick = { onSearchChange("") }) {
+                                                Icon(
+                                                    imageVector = Icons.Rounded.Close,
+                                                    contentDescription = "Hapus pencarian",
+                                                )
+                                            }
+                                        }
+                                    },
+                                    singleLine = true,
+                                    shape = RoundedCornerShape(14.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        unfocusedContainerColor = MaterialTheme.colorScheme.surface,
+                                        focusedBorderColor = MaterialTheme.colorScheme.secondary,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("home_search_input"),
+                                )
+
+                                // Fixed Arsip PDF title row (never clipped by horizontal scroll)
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                                        modifier = Modifier.weight(1f),
+                                    ) {
+                                        Text(
+                                            text = "Arsip PDF (${uiState.documents.size})",
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                            ),
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                        )
+                                        if (uiState.unsentCount > 0) {
+                                            Surface(
+                                                shape = CircleShape,
+                                                color = MaterialTheme.colorScheme.secondaryContainer,
+                                            ) {
+                                                Text(
+                                                    text = "Belum kirim (${uiState.unsentCount})",
+                                                    style = MaterialTheme.typography.labelSmall.copy(
+                                                        fontWeight = FontWeight.Bold,
+                                                        fontSize = 10.sp,
+                                                    ),
+                                                    color = MaterialTheme.colorScheme.secondary,
+                                                    maxLines = 1,
+                                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
+                                                )
+                                            }
                                         }
                                     }
-                                },
-                                singleLine = true,
-                                shape = RoundedCornerShape(14.dp),
-                                colors = OutlinedTextFieldDefaults.colors(
-                                    focusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    unfocusedContainerColor = MaterialTheme.colorScheme.surface,
-                                    focusedBorderColor = MaterialTheme.colorScheme.secondary,
-                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
-                                ),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("home_search_input"),
-                            )
+                                    IconButton(
+                                        onClick = onToggleViewMode,
+                                        modifier = Modifier.testTag("home_toggle_layout_button"),
+                                    ) {
+                                        Icon(
+                                            imageVector = if (uiState.isGridView) {
+                                                Icons.AutoMirrored.Rounded.ViewList
+                                            } else {
+                                                Icons.Rounded.GridView
+                                            },
+                                            contentDescription = if (uiState.isGridView) "Tampilan daftar" else "Tampilan kotak",
+                                            tint = MaterialTheme.colorScheme.primary,
+                                        )
+                                    }
+                                }
 
-                            Spacer(Modifier.height(8.dp))
-
-                            // Section Header + Sort Chips + View Toggle
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                verticalAlignment = Alignment.CenterVertically,
-                            ) {
+                                // Horizontally scrollable sort chips
                                 Row(
                                     modifier = Modifier
-                                        .weight(1f)
+                                        .fillMaxWidth()
                                         .horizontalScroll(rememberScrollState()),
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp),
                                     verticalAlignment = Alignment.CenterVertically,
                                 ) {
-                                    Text(
-                                        text = "Arsip PDF",
-                                        style = MaterialTheme.typography.titleSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                        ),
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                        modifier = Modifier.padding(end = 4.dp),
-                                    )
-                                    if (uiState.unsentCount > 0) {
-                                        Surface(
-                                            shape = CircleShape,
-                                            color = MaterialTheme.colorScheme.secondaryContainer,
-                                            modifier = Modifier.padding(end = 2.dp),
-                                        ) {
-                                            Text(
-                                                text = "Belum kirim (${uiState.unsentCount})",
-                                                style = MaterialTheme.typography.labelSmall.copy(
-                                                    fontWeight = FontWeight.Bold,
-                                                    fontSize = 10.sp,
-                                                ),
-                                                color = MaterialTheme.colorScheme.secondary,
-                                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp),
-                                            )
-                                        }
-                                    }
                                     SortOption.entries.forEach { option ->
                                         val selected = option == uiState.sortOption
                                         FilterChip(
@@ -448,20 +481,6 @@ fun HomeScreen(
                                         )
                                     }
                                 }
-                                IconButton(
-                                    onClick = onToggleViewMode,
-                                    modifier = Modifier.testTag("home_toggle_layout_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = if (uiState.isGridView) {
-                                            Icons.AutoMirrored.Rounded.ViewList
-                                        } else {
-                                            Icons.Rounded.GridView
-                                        },
-                                        contentDescription = if (uiState.isGridView) "Tampilan daftar" else "Tampilan kotak",
-                                        tint = MaterialTheme.colorScheme.primary,
-                                    )
-                                }
                             }
                         }
                     }
@@ -469,117 +488,115 @@ fun HomeScreen(
                     // Content Area
                     when {
                         uiState.allDocumentsCount == 0 && uiState.searchQuery.isBlank() -> {
-                            CorporateEmptyLibraryView(
-                                onStartScan = onStartScan,
-                                onImportGallery = onImportGallery,
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth()
-                                    .offset(y = (-8).dp),
-                            )
+                            item(
+                                key = "empty_library",
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) {
+                                CorporateEmptyLibraryView(
+                                    onStartScan = onStartScan,
+                                    onImportGallery = onImportGallery,
+                                    enableScroll = false,
+                                    modifier = Modifier.fillMaxWidth(),
+                                )
+                            }
                         }
 
                         uiState.documents.isEmpty() -> {
-                            Box(
-                                modifier = Modifier
-                                    .weight(1f)
-                                    .fillMaxWidth(),
-                                contentAlignment = Alignment.Center,
+                            item(
+                                key = "empty_search",
+                                span = { GridItemSpan(maxLineSpan) },
                             ) {
-                                Column(
-                                    horizontalAlignment = Alignment.CenterHorizontally,
-                                    modifier = Modifier.padding(24.dp),
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(vertical = 32.dp),
+                                    contentAlignment = Alignment.Center,
                                 ) {
-                                    Surface(
-                                        shape = CircleShape,
-                                        color = MaterialTheme.colorScheme.primaryContainer,
-                                        modifier = Modifier.size(64.dp),
+                                    Column(
+                                        horizontalAlignment = Alignment.CenterHorizontally,
+                                        modifier = Modifier.padding(24.dp),
                                     ) {
-                                        Box(contentAlignment = Alignment.Center) {
-                                            Icon(
-                                                imageVector = if (uiState.selectedFolderFilter != null) {
-                                                    Icons.Rounded.Folder
-                                                } else {
-                                                    Icons.Rounded.Search
-                                                },
-                                                contentDescription = null,
-                                                tint = MaterialTheme.colorScheme.primary,
-                                                modifier = Modifier.size(30.dp),
-                                            )
+                                        Surface(
+                                            shape = CircleShape,
+                                            color = MaterialTheme.colorScheme.primaryContainer,
+                                            modifier = Modifier.size(64.dp),
+                                        ) {
+                                            Box(contentAlignment = Alignment.Center) {
+                                                Icon(
+                                                    imageVector = if (uiState.selectedFolderFilter != null) {
+                                                        Icons.Rounded.Folder
+                                                    } else {
+                                                        Icons.Rounded.Search
+                                                    },
+                                                    contentDescription = null,
+                                                    tint = MaterialTheme.colorScheme.primary,
+                                                    modifier = Modifier.size(30.dp),
+                                                )
+                                            }
                                         }
+                                        Spacer(Modifier.height(14.dp))
+                                        Text(
+                                            text = if (uiState.selectedFolderFilter != null) {
+                                                "Folder ${uiState.selectedFolderFilter} masih kosong"
+                                            } else {
+                                                stringResource(R.string.empty_search_title)
+                                            },
+                                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                                            color = MaterialTheme.colorScheme.onBackground,
+                                        )
+                                        Spacer(Modifier.height(4.dp))
+                                        Text(
+                                            text = if (uiState.selectedFolderFilter != null) {
+                                                "Tekan Scan Dokumen untuk menyimpan berkas ke folder ini."
+                                            } else {
+                                                stringResource(R.string.empty_search_subtitle)
+                                            },
+                                            style = MaterialTheme.typography.bodyMedium,
+                                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                            textAlign = TextAlign.Center,
+                                        )
                                     }
-                                    Spacer(Modifier.height(14.dp))
-                                    Text(
-                                        text = if (uiState.selectedFolderFilter != null) {
-                                            "Folder ${uiState.selectedFolderFilter} masih kosong"
-                                        } else {
-                                            stringResource(R.string.empty_search_title)
-                                        },
-                                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                        color = MaterialTheme.colorScheme.onBackground,
-                                    )
-                                    Spacer(Modifier.height(4.dp))
-                                    Text(
-                                        text = if (uiState.selectedFolderFilter != null) {
-                                            "Tekan Scan Dokumen untuk menyimpan berkas ke folder ini."
-                                        } else {
-                                            stringResource(R.string.empty_search_subtitle)
-                                        },
-                                        style = MaterialTheme.typography.bodyMedium,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        textAlign = TextAlign.Center,
-                                    )
                                 }
                             }
                         }
 
                         uiState.isGridView -> {
-                            LazyVerticalGrid(
-                                columns = GridCells.Adaptive(minSize = 156.dp),
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
-                                horizontalArrangement = Arrangement.spacedBy(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(12.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                items(uiState.documents, key = { it.id }) { doc ->
-                                    val isSelected = doc.id in selectedIds
-                                    DocumentGridCard(
-                                        doc = doc,
-                                        isSelectionMode = isSelectionMode,
-                                        isSelected = isSelected,
-                                        onClick = { onOpenDocument(doc) },
-                                        onToggleSelect = { toggleSelection(doc.id) },
-                                        onLongPress = { enterSelectionWith(doc.id) },
-                                        onShare = { onShareDocument(doc) },
-                                        onDownload = { onDownloadDocument(doc) },
-                                        onRename = { pendingRename = doc },
-                                        onDelete = { pendingDelete = doc },
-                                    )
-                                }
+                            items(uiState.documents, key = { it.id }) { doc ->
+                                val isSelected = doc.id in selectedIds
+                                DocumentGridCard(
+                                    doc = doc,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onClick = { onOpenDocument(doc) },
+                                    onToggleSelect = { toggleSelection(doc.id) },
+                                    onLongPress = { enterSelectionWith(doc.id) },
+                                    onShare = { onShareDocument(doc) },
+                                    onDownload = { onDownloadDocument(doc) },
+                                    onRename = { pendingRename = doc },
+                                    onDelete = { pendingDelete = doc },
+                                )
                             }
                         }
 
                         else -> {
-                            LazyColumn(
-                                contentPadding = PaddingValues(top = 4.dp, bottom = 20.dp),
-                                verticalArrangement = Arrangement.spacedBy(10.dp),
-                                modifier = Modifier.weight(1f),
-                            ) {
-                                items(uiState.documents, key = { it.id }) { doc ->
-                                    val isSelected = doc.id in selectedIds
-                                    DocumentListRow(
-                                        doc = doc,
-                                        isSelectionMode = isSelectionMode,
-                                        isSelected = isSelected,
-                                        onClick = { onOpenDocument(doc) },
-                                        onToggleSelect = { toggleSelection(doc.id) },
-                                        onLongPress = { enterSelectionWith(doc.id) },
-                                        onShare = { onShareDocument(doc) },
-                                        onDownload = { onDownloadDocument(doc) },
-                                        onRename = { pendingRename = doc },
-                                        onDelete = { pendingDelete = doc },
-                                    )
-                                }
+                            items(
+                                items = uiState.documents,
+                                key = { it.id },
+                                span = { GridItemSpan(maxLineSpan) },
+                            ) { doc ->
+                                val isSelected = doc.id in selectedIds
+                                DocumentListRow(
+                                    doc = doc,
+                                    isSelectionMode = isSelectionMode,
+                                    isSelected = isSelected,
+                                    onClick = { onOpenDocument(doc) },
+                                    onToggleSelect = { toggleSelection(doc.id) },
+                                    onLongPress = { enterSelectionWith(doc.id) },
+                                    onShare = { onShareDocument(doc) },
+                                    onDownload = { onDownloadDocument(doc) },
+                                    onRename = { pendingRename = doc },
+                                    onDelete = { pendingDelete = doc },
+                                )
                             }
                         }
                     }
@@ -883,36 +900,64 @@ private fun DocumentGridCard(
                         if (isSelected) MaterialTheme.colorScheme.secondary else MaterialTheme.colorScheme.primary.copy(alpha = 0.16f),
                     ),
             )
-            Row(
+            Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(
-                        start = 12.dp,
-                        end = if (isSelectionMode) 12.dp else 2.dp,
-                        top = 8.dp,
-                        bottom = 10.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
+                    .padding(horizontal = 10.dp, vertical = 8.dp),
             ) {
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = doc.title,
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = "${FormatUtils.formatBytes(doc.pdfSizeBytes)} • ${PaperSize.fromId(doc.paperSizeId).label}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.primary,
-                        maxLines = 1,
-                    )
-                }
-                if (!isSelectionMode) {
+                Text(
+                    text = doc.title,
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Bold),
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                Spacer(Modifier.height(2.dp))
+                Text(
+                    text = "${FormatUtils.formatBytes(doc.pdfSizeBytes)} • ${PaperSize.fromId(doc.paperSizeId).label}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.primary,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+            }
+            if (!isSelectionMode) {
+                HorizontalDivider(
+                    thickness = 1.dp,
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    TextButton(
+                        onClick = onDelete,
+                        colors = ButtonDefaults.textButtonColors(
+                            contentColor = MaterialTheme.colorScheme.error,
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                        modifier = Modifier
+                            .height(48.dp)
+                            .testTag("doc_delete_${doc.id}"),
+                    ) {
+                        Icon(
+                            imageVector = Icons.Outlined.Delete,
+                            contentDescription = "Hapus dokumen",
+                            modifier = Modifier.size(18.dp),
+                        )
+                        Spacer(Modifier.width(4.dp))
+                        Text(
+                            text = stringResource(R.string.action_delete),
+                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                            maxLines = 1,
+                        )
+                    }
                     Box {
-                        IconButton(onClick = { menuExpanded = true }) {
+                        IconButton(
+                            onClick = { menuExpanded = true },
+                            modifier = Modifier.testTag("doc_menu_${doc.id}"),
+                        ) {
                             Icon(
                                 imageVector = Icons.Rounded.MoreVert,
                                 contentDescription = "Menu dokumen",
@@ -993,160 +1038,210 @@ private fun DocumentListRow(
                         },
                     ),
             )
-            Row(
-                modifier = Modifier
-                    .weight(1f)
-                    .padding(
-                        start = 10.dp,
-                        top = 10.dp,
-                        bottom = 10.dp,
-                        end = if (isSelectionMode) 12.dp else 4.dp,
-                    ),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                if (isSelectionMode) {
-                    Icon(
-                        imageVector = if (isSelected) {
-                            Icons.Rounded.CheckCircle
-                        } else {
-                            Icons.Rounded.RadioButtonUnchecked
-                        },
-                        contentDescription = if (isSelected) "Terpilih" else "Belum dipilih",
-                        tint = if (isSelected) {
-                            MaterialTheme.colorScheme.secondary
-                        } else {
-                            MaterialTheme.colorScheme.onSurfaceVariant
-                        },
-                        modifier = Modifier
-                            .padding(end = 10.dp)
-                            .size(26.dp),
-                    )
-                }
-                AsyncImage(
-                    model = File(doc.thumbnailPath),
-                    contentDescription = doc.title,
-                    contentScale = ContentScale.Crop,
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
                     modifier = Modifier
-                        .size(width = 54.dp, height = 70.dp)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(MaterialTheme.colorScheme.surfaceVariant),
-                )
-                Spacer(Modifier.width(12.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = doc.title,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = MaterialTheme.colorScheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(2.dp))
-                    Text(
-                        text = buildString {
-                            if (doc.folderName.isNotBlank()) {
-                                append(doc.folderName)
-                                append(" • ")
-                            }
-                            append(FormatUtils.formatDateId(doc.createdAt))
-                        },
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                    )
-                    Spacer(Modifier.height(6.dp))
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                    ) {
-                        Surface(
-                            shape = CircleShape,
-                            color = MaterialTheme.colorScheme.primaryContainer,
-                        ) {
-                            Row(
-                                modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
-                                verticalAlignment = Alignment.CenterVertically,
-                                horizontalArrangement = Arrangement.spacedBy(4.dp),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.PictureAsPdf,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.onPrimaryContainer,
-                                    modifier = Modifier.size(12.dp),
-                                )
-                                Text(
-                                    text = FormatUtils.formatBytes(doc.pdfSizeBytes),
-                                    style = MaterialTheme.typography.labelSmall,
-                                    color = MaterialTheme.colorScheme.onPrimaryContainer,
-                                )
-                            }
-                        }
-                        Text(
-                            text = "${doc.pageCount} hal",
-                            style = MaterialTheme.typography.labelSmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        .fillMaxWidth()
+                        .padding(start = 12.dp, top = 10.dp, bottom = 10.dp, end = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (isSelectionMode) {
+                        Icon(
+                            imageVector = if (isSelected) {
+                                Icons.Rounded.CheckCircle
+                            } else {
+                                Icons.Rounded.RadioButtonUnchecked
+                            },
+                            contentDescription = if (isSelected) "Terpilih" else "Belum dipilih",
+                            tint = if (isSelected) {
+                                MaterialTheme.colorScheme.secondary
+                            } else {
+                                MaterialTheme.colorScheme.onSurfaceVariant
+                            },
+                            modifier = Modifier
+                                .padding(end = 10.dp)
+                                .size(26.dp),
                         )
-                        if (savings > 0) {
-                            Text(
-                                text = "-$savings%",
-                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
-                                color = MaterialTheme.colorScheme.tertiary,
-                            )
-                        }
-                        if (doc.sentToWaAt > 0L) {
+                    }
+                    AsyncImage(
+                        model = File(doc.thumbnailPath),
+                        contentDescription = doc.title,
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .size(width = 54.dp, height = 70.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(MaterialTheme.colorScheme.surfaceVariant),
+                    )
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = doc.title,
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            color = MaterialTheme.colorScheme.onSurface,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(2.dp))
+                        Text(
+                            text = buildString {
+                                if (doc.folderName.isNotBlank()) {
+                                    append(doc.folderName)
+                                    append(" • ")
+                                }
+                                append(FormatUtils.formatDateId(doc.createdAt))
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                        )
+                        Spacer(Modifier.height(6.dp))
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            verticalAlignment = Alignment.CenterVertically,
+                        ) {
                             Surface(
                                 shape = CircleShape,
-                                color = Color(0xFF1F8E5A).copy(alpha = 0.14f),
+                                color = MaterialTheme.colorScheme.primaryContainer,
                             ) {
                                 Row(
-                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp),
                                     verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp),
                                 ) {
                                     Icon(
-                                        imageVector = Icons.Rounded.DoneAll,
-                                        contentDescription = "Terkirim WA Admin",
-                                        tint = Color(0xFF1F8E5A),
-                                        modifier = Modifier.size(11.dp),
+                                        imageVector = Icons.Outlined.PictureAsPdf,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onPrimaryContainer,
+                                        modifier = Modifier.size(12.dp),
                                     )
                                     Text(
-                                        text = "Terkirim",
-                                        style = MaterialTheme.typography.labelSmall.copy(
-                                            fontWeight = FontWeight.Bold,
-                                            fontSize = 10.sp,
-                                        ),
-                                        color = Color(0xFF1F8E5A),
+                                        text = FormatUtils.formatBytes(doc.pdfSizeBytes),
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onPrimaryContainer,
                                     )
+                                }
+                            }
+                            Text(
+                                text = "${doc.pageCount} hal",
+                                style = MaterialTheme.typography.labelSmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                            )
+                            if (savings > 0) {
+                                Text(
+                                    text = "-$savings%",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = MaterialTheme.colorScheme.tertiary,
+                                )
+                            }
+                            if (doc.sentToWaAt > 0L) {
+                                Surface(
+                                    shape = CircleShape,
+                                    color = Color(0xFF1F8E5A).copy(alpha = 0.14f),
+                                ) {
+                                    Row(
+                                        modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp),
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(3.dp),
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Rounded.DoneAll,
+                                            contentDescription = "Terkirim WA Admin",
+                                            tint = Color(0xFF1F8E5A),
+                                            modifier = Modifier.size(11.dp),
+                                        )
+                                        Text(
+                                            text = "Terkirim",
+                                            style = MaterialTheme.typography.labelSmall.copy(
+                                                fontWeight = FontWeight.Bold,
+                                                fontSize = 10.sp,
+                                            ),
+                                            color = Color(0xFF1F8E5A),
+                                        )
+                                    }
                                 }
                             }
                         }
                     }
                 }
                 if (!isSelectionMode) {
-                    IconButton(onClick = onShare) {
-                        Icon(
-                            imageVector = Icons.Rounded.Share,
-                            contentDescription = stringResource(R.string.action_share_pdf),
-                            tint = MaterialTheme.colorScheme.primary,
-                            modifier = Modifier.size(20.dp),
-                        )
-                    }
-                    Box {
-                        IconButton(onClick = { menuExpanded = true }) {
-                            Icon(
-                                imageVector = Icons.Rounded.MoreVert,
-                                contentDescription = "Menu dokumen",
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                    HorizontalDivider(
+                        thickness = 1.dp,
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                    ) {
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            TextButton(
+                                onClick = onShare,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.primary,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("doc_share_${doc.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Share,
+                                    contentDescription = stringResource(R.string.action_share_pdf),
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = "Bagikan",
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                )
+                            }
+                            TextButton(
+                                onClick = onDelete,
+                                colors = ButtonDefaults.textButtonColors(
+                                    contentColor = MaterialTheme.colorScheme.error,
+                                ),
+                                contentPadding = PaddingValues(horizontal = 10.dp, vertical = 0.dp),
+                                modifier = Modifier
+                                    .height(48.dp)
+                                    .testTag("doc_delete_${doc.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Outlined.Delete,
+                                    contentDescription = "Hapus dokumen",
+                                    modifier = Modifier.size(18.dp),
+                                )
+                                Spacer(Modifier.width(5.dp))
+                                Text(
+                                    text = stringResource(R.string.action_delete),
+                                    style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                    maxLines = 1,
+                                )
+                            }
+                        }
+                        Box {
+                            IconButton(
+                                onClick = { menuExpanded = true },
+                                modifier = Modifier.testTag("doc_menu_${doc.id}"),
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.MoreVert,
+                                    contentDescription = "Menu dokumen",
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                                )
+                            }
+                            DocumentMenu(
+                                expanded = menuExpanded,
+                                onDismiss = { menuExpanded = false },
+                                onShare = onShare,
+                                onDownload = onDownload,
+                                onRename = onRename,
+                                onDelete = onDelete,
                             )
                         }
-                        DocumentMenu(
-                            expanded = menuExpanded,
-                            onDismiss = { menuExpanded = false },
-                            onShare = onShare,
-                            onDownload = onDownload,
-                            onRename = onRename,
-                            onDelete = onDelete,
-                        )
                     }
                 }
             }

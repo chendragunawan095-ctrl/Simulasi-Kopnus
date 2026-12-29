@@ -122,11 +122,11 @@
     <string name="camera_permission_title">Izin Kamera Diperlukan</string>
     <string name="camera_permission_desc">Kopnus Scan memerlukan akses kamera untuk mendeteksi tepi kertas secara langsung dan memindai dokumen Anda.</string>
     <string name="camera_grant_permission">Izinkan Kamera</string>
-    <string name="camera_status_searching">Arahkan ke tepi dokumen…</string>
-    <string name="camera_status_detected">Tepi terdeteksi — tahan stabil</string>
-    <string name="camera_status_auto_capturing">Mengambil otomatis…</string>
-    <string name="camera_auto_mode">Otomatis</string>
-    <string name="camera_manual_mode">Manual</string>
+    <string name="camera_status_searching">Belum Siap — arahkan ke dokumen</string>
+    <string name="camera_status_detected">Menyesuaikan — tahan posisi stabil</string>
+    <string name="camera_status_auto_capturing">Berkas Siap — tekan tombol foto</string>
+    <string name="camera_auto_mode">Manual</string>
+    <string name="camera_manual_mode">Foto Manual</string>
     <string name="crop_screen_title">Atur Tepi Kertas</string>
     <string name="crop_screen_hint">Geser sudut agar pas dengan tepi kertas</string>
     <string name="enhance_screen_title">Rapikan &amp; Filter</string>

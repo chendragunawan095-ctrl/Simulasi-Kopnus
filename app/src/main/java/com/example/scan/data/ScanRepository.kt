@@ -142,6 +142,92 @@ class ScanRepository(
         dao.deleteById(doc.id)
         runCatching { File(doc.pdfPath).delete() }
         runCatching { File(doc.thumbnailPath).delete() }
+        if (doc.devicePath.isNotBlank()) {
+            deleteFromDownloadsByDevicePath(doc.devicePath)
+        }
+    }
+
+    /**
+     * Checks all saved documents against internal storage and the exported phone copy
+     * (Download/KopnusScan/...). If a PDF was deleted from the phone, removes its record
+     * and internal cache copies from the app so the archive stays in sync.
+     */
+    suspend fun syncDeletedDeviceFiles(): Int = withContext(Dispatchers.IO) {
+        val docs = dao.getAllOnce()
+        var removedCount = 0
+        for (doc in docs) {
+            val internalMissing = !File(doc.pdfPath).exists()
+            val phoneCopyMissing = doc.devicePath.isNotBlank() && !doesDeviceCopyExist(doc.devicePath)
+            if (internalMissing || phoneCopyMissing) {
+                dao.deleteById(doc.id)
+                runCatching { File(doc.pdfPath).delete() }
+                runCatching { File(doc.thumbnailPath).delete() }
+                removedCount++
+            }
+        }
+        removedCount
+    }
+
+    private fun doesDeviceCopyExist(devicePath: String): Boolean {
+        val normalized = devicePath.trim().replace('\\', '/')
+        val lastSlash = normalized.lastIndexOf('/')
+        if (lastSlash <= 0 || lastSlash >= normalized.length - 1) return true
+        val dirNoSlash = normalized.substring(0, lastSlash)
+        val fileName = normalized.substring(lastSlash + 1)
+
+        return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            runCatching {
+                val resolver = context.contentResolver
+                val projection = arrayOf(MediaStore.Downloads._ID)
+                val selection = "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?) AND ${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                val args = arrayOf(dirNoSlash, "$dirNoSlash/", fileName)
+                resolver.query(
+                    MediaStore.Downloads.EXTERNAL_CONTENT_URI,
+                    projection,
+                    selection,
+                    args,
+                    null,
+                )?.use { cursor ->
+                    cursor.moveToFirst()
+                } ?: true
+            }.getOrDefault(true)
+        } else {
+            @Suppress("DEPRECATION")
+            val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+            val prefix = "${Environment.DIRECTORY_DOWNLOADS}/"
+            val relUnderDownloads = if (normalized.startsWith(prefix)) {
+                normalized.removePrefix(prefix)
+            } else {
+                normalized
+            }
+            File(downloadsRoot, relUnderDownloads).exists()
+        }
+    }
+
+    private fun deleteFromDownloadsByDevicePath(devicePath: String) {
+        val normalized = devicePath.trim().replace('\\', '/')
+        val lastSlash = normalized.lastIndexOf('/')
+        if (lastSlash <= 0 || lastSlash >= normalized.length - 1) return
+        val dirNoSlash = normalized.substring(0, lastSlash)
+        val fileName = normalized.substring(lastSlash + 1)
+        runCatching {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                val resolver = context.contentResolver
+                val selection = "(${MediaStore.Downloads.RELATIVE_PATH} = ? OR ${MediaStore.Downloads.RELATIVE_PATH} = ?) AND ${MediaStore.Downloads.DISPLAY_NAME} = ?"
+                val args = arrayOf(dirNoSlash, "$dirNoSlash/", fileName)
+                resolver.delete(MediaStore.Downloads.EXTERNAL_CONTENT_URI, selection, args)
+            } else {
+                @Suppress("DEPRECATION")
+                val downloadsRoot = Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_DOWNLOADS)
+                val prefix = "${Environment.DIRECTORY_DOWNLOADS}/"
+                val relUnderDownloads = if (normalized.startsWith(prefix)) {
+                    normalized.removePrefix(prefix)
+                } else {
+                    normalized
+                }
+                File(downloadsRoot, relUnderDownloads).delete()
+            }
+        }
     }
 
     suspend fun markDocumentsSentToWa(ids: List<String>) = withContext(Dispatchers.IO) {
@@ -396,11 +482,6 @@ class ScanRepository(
                 "Hasil scan (${docs.size} PDF)"
         }
 
-        val pm = context.packageManager
-        val waPackage = listOf("com.whatsapp", "com.whatsapp.w4b").firstOrNull { pkg ->
-            runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
-        }
-
         val baseIntent = if (uris.size == 1) {
             Intent(Intent.ACTION_SEND).apply {
                 type = "application/pdf"
@@ -416,6 +497,18 @@ class ScanRepository(
                 addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
             }
         }
+
+        val pm = context.packageManager
+        val waPackage = listOf("com.whatsapp.w4b", "com.whatsapp").firstOrNull { pkg ->
+            val installed = runCatching { pm.getPackageInfo(pkg, 0) }.isSuccess
+            if (!installed) {
+                false
+            } else {
+                baseIntent.setPackage(pkg)
+                baseIntent.resolveActivity(pm) != null
+            }
+        }
+        baseIntent.setPackage(null)
 
         if (waPackage != null) {
             baseIntent.setPackage(waPackage)

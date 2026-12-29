@@ -218,27 +218,17 @@ fun SettingsScreen(
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Ambil Foto Otomatis",
+                                text = "Mode Kamera: Manual",
                                 style = MaterialTheme.typography.titleMedium,
                                 color = MaterialTheme.colorScheme.onSurface,
                             )
                             Spacer(Modifier.height(2.dp))
                             Text(
-                                text = "Kamera memotret otomatis saat 4 tepi kertas terdeteksi stabil, lalu menunggu ganti kertas.",
+                                text = "Ambil foto otomatis dinonaktifkan. Layar hanya menampilkan status Siap / Belum Siap, lalu Anda menekan tombol foto secara manual.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )
                         }
-                        Spacer(Modifier.width(12.dp))
-                        Switch(
-                            checked = settings.autoCaptureEnabled,
-                            onCheckedChange = onAutoCaptureChange,
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = Color.White,
-                                checkedTrackColor = MaterialTheme.colorScheme.secondary,
-                            ),
-                            modifier = Modifier.testTag("settings_auto_capture_switch"),
-                        )
                     }
                 }
 

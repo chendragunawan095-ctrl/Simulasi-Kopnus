@@ -11,6 +11,9 @@ interface ScannedDocumentDao {
     @Query("SELECT * FROM scanned_documents ORDER BY createdAt DESC")
     fun observeAll(): Flow<List<ScannedDocument>>
 
+    @Query("SELECT * FROM scanned_documents ORDER BY createdAt DESC")
+    suspend fun getAllOnce(): List<ScannedDocument>
+
     @Query("SELECT * FROM scanned_documents WHERE id = :id LIMIT 1")
     fun observeById(id: String): Flow<ScannedDocument?>
 

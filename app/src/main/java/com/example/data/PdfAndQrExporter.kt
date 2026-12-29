@@ -397,18 +397,11 @@ object PdfAndQrExporter {
     }
 
     fun shareToWhatsApp(context: Context, message: String) {
-        val waIntent = Intent(Intent.ACTION_VIEW).apply {
-            data = Uri.parse("https://wa.me/?text=${Uri.encode(message)}")
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_TEXT, message)
         }
-        runCatching {
-            context.startActivity(waIntent)
-        }.onFailure {
-            val fallback = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_TEXT, message)
-            }
-            context.startActivity(Intent.createChooser(fallback, "Bagikan Simulasi"))
-        }
+        context.startActivity(Intent.createChooser(shareIntent, "Bagikan Simulasi"))
     }
 
     fun generateRecoveryCardBitmap(username: String, recoveryCode: String): Bitmap {

@@ -1,4 +1,5 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menambahkan fitur Kopnus Scan terintegrasi (pindai KTP/KK/SK/Karip otomatis, gabung kartu 2 sisi A4, kompres PDF, edit halaman, dan kirim langsung ke WA Admin).
-- Menyatukan KopnusCam dan Kopnus Scan di tab Alat agar navigasi bawah tetap rapi dengan 5 menu.
-- Sinkronisasi data AO 3 arah otomatis tetap aktif dengan jabatan default ACCOUNT OFFICER.
+- Kopnus Scan: halaman Arsip PDF kini dapat di-scroll penuh dengan header lebih ringkas dan tombol aksi yang tidak terpotong (Kirim WA, Pilih, Gabung KTP / Kartu, Scan Baru, dan label Arsip PDF).
+- Kopnus Scan: menambahkan tombol Hapus langsung di setiap kartu PDF (kotak & daftar) sekaligus menghapus file dari Download HP, serta sinkronisasi otomatis bila file dihapus langsung dari HP.
+- Kopnus Scan: tombol Kirim WA khusus Kopnus Scan kini memprioritaskan WhatsApp Business (cadangan WhatsApp biasa bila tidak terpasang); Simulasi & Formulir Laporan tetap bebas memilih aplikasi berbagi.
+- Kopnus Scan: auto-capture dinonaktifkan sepenuhnya (foto manual saja) dengan indikator kesiapan berkas langsung (Belum Siap / Menyesuaikan / Berkas Siap) berbingkai hijau saat siap difoto.

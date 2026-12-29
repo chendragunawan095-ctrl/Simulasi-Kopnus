@@ -144,6 +144,9 @@ data class SavedSimulation(
 data class AoProfile(
     val name: String = "",
     val phone: String = "",
+    val role: String = "ACCOUNT OFFICER",
+    val nip: String = "",
+    val branch: String = "",
     val signaturePath: String = "",
     val signatureLocked: Boolean = false,
     val signatureSizeLevel: Int = 0

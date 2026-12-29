@@ -71,7 +71,14 @@ fun FormHostScreen(
     currentSubScreen: FormSubScreen,
     onSubScreenChange: (FormSubScreen) -> Unit,
     onShowMessage: (String) -> Unit,
-    onAoDefaultsSaved: (aoName: String, aoSignature: String, previousAoSignature: String, aoSigSize: Int) -> Unit = { _, _, _, _ -> },
+    onAoDefaultsSaved: (
+        aoName: String,
+        aoNip: String,
+        branch: String,
+        aoSignature: String,
+        previousAoSignature: String,
+        aoSigSize: Int
+    ) -> Unit = { _, _, _, _, _, _ -> },
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -180,6 +187,8 @@ fun FormHostScreen(
                         vm.saveBranchDefaults(newDefaults)
                         onAoDefaultsSaved(
                             newDefaults.petugasNama,
+                            newDefaults.petugasNik,
+                            newDefaults.namaCabang,
                             newDefaults.aoSignature,
                             prevSig,
                             newDefaults.aoSigSize

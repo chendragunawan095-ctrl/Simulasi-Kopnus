@@ -35,16 +35,21 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Calculate
+import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Description
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Calculate
+import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -81,6 +86,8 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppDatabase
 import com.example.data.LoanRepository
 import com.example.data.PreferencesRepository
+import com.example.cam.ui.KopnusCamHostScreen
+import com.example.cam.ui.rememberKopnusCamViewModel
 import com.example.form.ui.FormHostScreen
 import com.example.form.ui.FormSubScreen
 import com.example.form.ui.rememberKopnusFormViewModel
@@ -162,11 +169,13 @@ private fun KopnusposApp(
     val snackbarHostState = remember { SnackbarHostState() }
     val coroutineScope = rememberCoroutineScope()
     val formVm = rememberKopnusFormViewModel()
+    val camVm = rememberKopnusCamViewModel()
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
     val formBranchDefaults by formVm.branchDefaults.collectAsStateWithLifecycle()
     val savedForms = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items.orEmpty()
     val savedFormCount = savedForms.size
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
+    var showHistoryInReport by remember { mutableStateOf(false) }
     var updateState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Idle) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var pendingInstallFile by remember { mutableStateOf<File?>(null) }
@@ -283,12 +292,39 @@ private fun KopnusposApp(
         val currentMainAo = viewModel.getAoProfileOnce()
         formVm.syncInitialAoIfEmpty(
             aoName = currentMainAo.name,
+            aoNip = currentMainAo.nip,
+            aoBranch = currentMainAo.branch,
             signaturePath = currentMainAo.signaturePath
-        ) { fillName, fillSig ->
+        ) { fillName, fillNip, fillBranch, fillSig ->
             viewModel.syncAoFromForm(
                 name = fillName,
+                nip = fillNip,
+                branch = fillBranch,
                 encodedSignature = fillSig,
                 previousFormSignature = ""
+            )
+            camVm.syncProfileFromExternal(
+                name = fillName.takeIf { it.isNotBlank() },
+                nip = fillNip.takeIf { it.isNotBlank() },
+                branch = fillBranch.takeIf { it.isNotBlank() }
+            )
+        }
+        camVm.syncInitialProfileIfEmpty(
+            mainName = currentMainAo.name,
+            mainRole = currentMainAo.role.ifBlank { "ACCOUNT OFFICER" },
+            mainNip = currentMainAo.nip,
+            mainBranch = currentMainAo.branch
+        ) { fillName, fillRole, fillNip, fillBranch ->
+            viewModel.syncAoFromCam(
+                name = fillName.ifBlank { currentMainAo.name },
+                role = fillRole.ifBlank { "ACCOUNT OFFICER" },
+                nip = fillNip.ifBlank { currentMainAo.nip },
+                branch = fillBranch.ifBlank { currentMainAo.branch }
+            )
+            formVm.syncAoFromExternal(
+                name = fillName.takeIf { it.isNotBlank() },
+                nip = fillNip.takeIf { it.isNotBlank() },
+                branch = fillBranch.takeIf { it.isNotBlank() }
             )
         }
     }
@@ -332,6 +368,28 @@ private fun KopnusposApp(
                 onDismiss = { viewModel.setExitConfirmVisible(false) }
             )
         }
+        return
+    }
+
+    // Full-screen KopnusCam module handles its own nested navigation, back button, and system insets
+    if (uiState.activeTab == AppTab.CAM) {
+        KopnusCamHostScreen(
+            viewModel = camVm,
+            onExitCam = { viewModel.selectTab(AppTab.CALCULATOR) },
+            onProfileSaved = { profile ->
+                viewModel.syncAoFromCam(
+                    name = profile.name,
+                    role = profile.role,
+                    nip = profile.nip,
+                    branch = profile.branch
+                )
+                formVm.syncAoFromExternal(
+                    name = profile.name.takeIf { it.isNotBlank() },
+                    nip = profile.nip.takeIf { it.isNotBlank() },
+                    branch = profile.branch.takeIf { it.isNotBlank() }
+                )
+            }
+        )
         return
     }
 
@@ -467,35 +525,106 @@ private fun KopnusposApp(
                             onPrintPdf = { viewModel.calculateAndPrintPdf(context) },
                             onReset = viewModel::requestResetForm
                         )
-                        AppTab.REPORT -> ReportScreen(
-                            result = uiState.latestResult,
-                            aoProfile = aoProfile,
-                            savedSimulations = savedSimulations,
-                            savedForms = savedForms,
-                            isExportingPdf = uiState.isExportingPdf,
-                            onGoToCalculator = { viewModel.selectTab(AppTab.CALCULATOR) },
-                            onSave = viewModel::saveCurrentSimulation,
-                            onPreviewSimulationPdf = viewModel::openSimulationPdfPreview,
-                            onPrintSimulationPdf = { res -> viewModel.printSimulationPdf(context, res) },
-                            onSavePdf = { viewModel.exportPdf(context, share = false) },
-                            onSharePdf = { viewModel.exportPdf(context, share = true) },
-                            onShareWhatsApp = { viewModel.shareWhatsApp(context) },
-                            onContinueToForm = viewModel::openFormFromCurrentSimulation,
-                            onDeleteSimulation = viewModel::deleteSavedSimulation,
-                            onPreviewFormPdf = { doc ->
-                                formVm.openApplication(doc)
-                                formVm.generatePdf(context, overrideDoc = doc)
-                                formSubScreen = FormSubScreen.PREVIEW
-                                viewModel.selectTab(AppTab.FORM)
-                            },
-                            onPrintFormPdf = { doc -> formVm.printApplicationPdf(context, doc) },
-                            onEditForm = { doc ->
-                                formVm.openApplication(doc)
-                                formSubScreen = FormSubScreen.WIZARD
-                                viewModel.selectTab(AppTab.FORM)
-                            },
-                            onDeleteForm = formVm::deleteApplication
-                        )
+                        AppTab.REPORT -> Column(modifier = Modifier.fillMaxSize()) {
+                            Surface(
+                                color = MaterialTheme.colorScheme.surface,
+                                shadowElevation = 1.dp,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                SingleChoiceSegmentedButtonRow(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 16.dp, vertical = 10.dp)
+                                ) {
+                                    SegmentedButton(
+                                        selected = !showHistoryInReport,
+                                        onClick = { showHistoryInReport = false },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.Description,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("report_segment_reports")
+                                    ) {
+                                        Text("Laporan PDF", maxLines = 1)
+                                    }
+                                    SegmentedButton(
+                                        selected = showHistoryInReport,
+                                        onClick = { showHistoryInReport = true },
+                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
+                                        icon = {
+                                            Icon(
+                                                imageVector = Icons.Rounded.History,
+                                                contentDescription = null
+                                            )
+                                        },
+                                        modifier = Modifier.testTag("report_segment_history")
+                                    ) {
+                                        Text("Riwayat", maxLines = 1)
+                                    }
+                                }
+                            }
+                            if (!showHistoryInReport) {
+                                ReportScreen(
+                                    result = uiState.latestResult,
+                                    aoProfile = aoProfile,
+                                    savedSimulations = savedSimulations,
+                                    savedForms = savedForms,
+                                    isExportingPdf = uiState.isExportingPdf,
+                                    onGoToCalculator = { viewModel.selectTab(AppTab.CALCULATOR) },
+                                    onSave = viewModel::saveCurrentSimulation,
+                                    onPreviewSimulationPdf = viewModel::openSimulationPdfPreview,
+                                    onPrintSimulationPdf = { res -> viewModel.printSimulationPdf(context, res) },
+                                    onSavePdf = { viewModel.exportPdf(context, share = false) },
+                                    onSharePdf = { viewModel.exportPdf(context, share = true) },
+                                    onShareWhatsApp = { viewModel.shareWhatsApp(context) },
+                                    onContinueToForm = viewModel::openFormFromCurrentSimulation,
+                                    onDeleteSimulation = viewModel::deleteSavedSimulation,
+                                    onPreviewFormPdf = { doc ->
+                                        formVm.openApplication(doc)
+                                        formVm.generatePdf(context, overrideDoc = doc)
+                                        formSubScreen = FormSubScreen.PREVIEW
+                                        viewModel.selectTab(AppTab.FORM)
+                                    },
+                                    onPrintFormPdf = { doc -> formVm.printApplicationPdf(context, doc) },
+                                    onEditForm = { doc ->
+                                        formVm.openApplication(doc)
+                                        formSubScreen = FormSubScreen.WIZARD
+                                        viewModel.selectTab(AppTab.FORM)
+                                    },
+                                    onDeleteForm = formVm::deleteApplication,
+                                    modifier = Modifier.weight(1f)
+                                )
+                            } else {
+                                HistoryScreen(
+                                    items = filteredHistory,
+                                    formItems = savedForms,
+                                    query = uiState.historyQuery,
+                                    totalSavedCount = savedSimulations.size,
+                                    onQueryChange = viewModel::updateHistoryQuery,
+                                    onOpen = { saved -> viewModel.openSimulationPdfPreview(saved.result) },
+                                    onOpenForm = { doc ->
+                                        formVm.openApplication(doc)
+                                        formSubScreen = FormSubScreen.WIZARD
+                                        viewModel.selectTab(AppTab.FORM)
+                                    },
+                                    onExportToUri = { uri ->
+                                        viewModel.exportFullBackupToUri(context, uri, formVm.getCurrentApplications())
+                                    },
+                                    onShareExport = { fileName ->
+                                        viewModel.shareFullBackup(context, formVm.getCurrentApplications(), fileName)
+                                    },
+                                    onImportFromUri = { uri ->
+                                        viewModel.importBackupFromUri(context, uri) { rawJson ->
+                                            formVm.importApplicationsRawJson(rawJson)
+                                        }
+                                    },
+                                    modifier = Modifier.weight(1f)
+                                )
+                            }
+                        }
                         AppTab.FORM -> FormHostScreen(
                             vm = formVm,
                             darkMode = darkMode,
@@ -504,34 +633,23 @@ private fun KopnusposApp(
                             onShowMessage = { msg ->
                                 coroutineScope.launch { snackbarHostState.showSnackbar(msg) }
                             },
-                            onAoDefaultsSaved = { aoName, aoSig, prevSig, aoSigSize ->
-                                viewModel.syncAoFromForm(aoName, aoSig, prevSig, aoSigSize)
+                            onAoDefaultsSaved = { aoName, aoNip, branch, aoSig, prevSig, aoSigSize ->
+                                viewModel.syncAoFromForm(
+                                    name = aoName,
+                                    nip = aoNip,
+                                    branch = branch,
+                                    encodedSignature = aoSig,
+                                    previousFormSignature = prevSig,
+                                    aoSigSize = aoSigSize
+                                )
+                                camVm.syncProfileFromExternal(
+                                    name = aoName.takeIf { it.isNotBlank() },
+                                    nip = aoNip.takeIf { it.isNotBlank() },
+                                    branch = branch.takeIf { it.isNotBlank() }
+                                )
                             }
                         )
-                        AppTab.HISTORY -> HistoryScreen(
-                            items = filteredHistory,
-                            formItems = savedForms,
-                            query = uiState.historyQuery,
-                            totalSavedCount = savedSimulations.size,
-                            onQueryChange = viewModel::updateHistoryQuery,
-                            onOpen = { saved -> viewModel.openSimulationPdfPreview(saved.result) },
-                            onOpenForm = { doc ->
-                                formVm.openApplication(doc)
-                                formSubScreen = FormSubScreen.WIZARD
-                                viewModel.selectTab(AppTab.FORM)
-                            },
-                            onExportToUri = { uri ->
-                                viewModel.exportFullBackupToUri(context, uri, formVm.getCurrentApplications())
-                            },
-                            onShareExport = { fileName ->
-                                viewModel.shareFullBackup(context, formVm.getCurrentApplications(), fileName)
-                            },
-                            onImportFromUri = { uri ->
-                                viewModel.importBackupFromUri(context, uri) { rawJson ->
-                                    formVm.importApplicationsRawJson(rawJson)
-                                }
-                            }
-                        )
+                        AppTab.CAM -> Unit // Handled full-screen above
                         AppTab.SETTINGS -> SettingsScreen(
                             aoProfile = aoProfile,
                             accountInfo = accountInfo,
@@ -539,11 +657,19 @@ private fun KopnusposApp(
                             adminRatePercent = adminRatePercent,
                             savedSimCount = savedSimulations.size,
                             savedFormCount = savedFormCount,
-                            onSaveAoProfile = { name, phone ->
-                                viewModel.saveAoProfile(name, phone)
-                                if (name.trim().isNotEmpty()) {
-                                    formVm.syncAoFromExternal(name = name)
-                                }
+                            onSaveAoProfile = { name, phone, role, nip, branch ->
+                                viewModel.saveAoProfile(name, phone, role, nip, branch)
+                                formVm.syncAoFromExternal(
+                                    name = name.trim().takeIf { it.isNotEmpty() },
+                                    nip = nip.trim(),
+                                    branch = branch.trim().takeIf { it.isNotEmpty() }
+                                )
+                                camVm.syncProfileFromExternal(
+                                    name = name.trim().takeIf { it.isNotEmpty() },
+                                    role = role.trim().ifEmpty { "ACCOUNT OFFICER" },
+                                    nip = nip.trim(),
+                                    branch = branch.trim()
+                                )
                             },
                             aoSignatureEncoded = formBranchDefaults.aoSignature,
                             aoSignatureSizeLevel = aoProfile.signatureSizeLevel,
@@ -732,10 +858,10 @@ private fun KopnusposTopBar(
                     Text(
                         text = when (activeTab) {
                             AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
-                            AppTab.REPORT -> "Pusat Laporan & Cetak PDF"
+                            AppTab.REPORT -> "Pusat Laporan & Riwayat AO"
                             AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
-                            AppTab.HISTORY -> "Rekap & Jejak Aktivitas AO"
-                            AppTab.SETTINGS -> "Profil AO & Pengaturan"
+                            AppTab.CAM -> "KopnusCam"
+                            AppTab.SETTINGS -> "Profil AO & Setelan"
                         },
                         style = MaterialTheme.typography.labelLarge,
                         fontWeight = FontWeight.Medium,
@@ -793,7 +919,7 @@ private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.CALCULATOR -> if (selected) Icons.Rounded.Calculate else Icons.Outlined.Calculate
     AppTab.REPORT -> if (selected) Icons.Rounded.Description else Icons.Outlined.Description
     AppTab.FORM -> if (selected) Icons.Rounded.Assignment else Icons.Outlined.Assignment
-    AppTab.HISTORY -> if (selected) Icons.Rounded.History else Icons.Outlined.History
+    AppTab.CAM -> if (selected) Icons.Rounded.CameraAlt else Icons.Outlined.CameraAlt
     AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
 }
 

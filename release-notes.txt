@@ -1,5 +1,4 @@
-# Catatan pembaruan KHUSUS versi terbaru ini saja (baris diawali # diabaikan).
-# Saat rilis versi berikutnya, ganti isi file ini hanya dengan perubahan versi terbaru tersebut.
-Mengganti Form Pembukaan Rekening dengan template A4 vektor murni berlogo Koperasi Nusantara terbaru (FO-BIS-PDV-042) yang lebih bersih, proporsional penuh, dan super tajam saat dicetak
-Menyelaraskan ulang seluruh posisi centang, garis teks, kotak angka (Tanggal Lahir, Masa Berlaku, Kode Pos, NPWP, Jangka Waktu), serta keempat area tanda tangan dan tanggal agar presisi
-Pembaruan catatan rilis kini hanya menampilkan perubahan khusus versi terbaru (catatan versi yang sudah terpasang tidak lagi ditampilkan ulang)
+# Catatan Rilis — hanya tampilkan perubahan versi terbaru.
+- Menambahkan fitur KopnusCam terintegrasi langsung (tab Kamera) dengan kamera stamp lokasi, filter wajah, anti-fake GPS, galeri foto, dan ekspor laporan.
+- Sinkronisasi data AO 3 arah otomatis (Setelan Utama, Simulasi, Formulir, dan KopnusCam) dengan jabatan default ACCOUNT OFFICER.
+- Menggabungkan menu Riwayat ke dalam tab Laporan melalui tombol pilihan Laporan PDF / Riwayat agar navigasi bawah tetap rapi.

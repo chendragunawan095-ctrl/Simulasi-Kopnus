@@ -48,8 +48,8 @@ enum class AppTab(val label: String) {
     CALCULATOR("Simulasi"),
     REPORT("Laporan"),
     FORM("Formulir"),
-    HISTORY("Riwayat"),
-    SETTINGS("Pengaturan")
+    CAM("Kamera"),
+    SETTINGS("Setelan")
 }
 
 sealed interface AlertDialogState {
@@ -413,17 +413,24 @@ class AppViewModel(
 
     suspend fun getAoProfileOnce(): AoProfile = prefsRepo.getAoProfileOnce()
 
-    fun saveAoProfile(name: String, phone: String) {
+    fun saveAoProfile(
+        name: String,
+        phone: String,
+        role: String = "ACCOUNT OFFICER",
+        nip: String = "",
+        branch: String = ""
+    ) {
         if (name.trim().isEmpty()) {
             emitMessage("Nama AO wajib diisi.")
             return
         }
+        val cleanRole = role.trim().ifEmpty { "ACCOUNT OFFICER" }
         viewModelScope.launch {
-            prefsRepo.saveAoProfile(name, phone)
+            prefsRepo.saveAoProfile(name, phone, cleanRole, nip, branch)
             _uiState.update { s ->
                 s.copy(form = s.form.copy(officerName = name.trim()))
             }
-            emitMessage("Profil AO disimpan & disinkronkan ke Formulir.")
+            emitMessage("Profil AO disimpan & disinkronkan ke Simulasi, Formulir, dan KopnusCam.")
         }
     }
 
@@ -474,11 +481,13 @@ class AppViewModel(
     }
 
     /**
-     * Mirrors AO name, signature, and signature size saved inside Formulir -> Pengaturan Cabang
-     * back into the main Pengaturan profile (preserving Nomor HP AO).
+     * Mirrors AO name, NIP, branch, signature, and signature size saved inside Formulir -> Pengaturan Cabang
+     * back into the main Pengaturan profile (preserving Nomor HP AO and Jabatan).
      */
     fun syncAoFromForm(
         name: String,
+        nip: String = "",
+        branch: String = "",
         encodedSignature: String,
         previousFormSignature: String = "",
         aoSigSize: Int? = null
@@ -486,10 +495,23 @@ class AppViewModel(
         viewModelScope.launch {
             val current = prefsRepo.getAoProfileOnce()
             val cleanName = name.trim()
-            if (cleanName.isNotBlank() && cleanName != current.name) {
-                prefsRepo.saveAoProfile(cleanName, current.phone)
-                _uiState.update { s ->
-                    s.copy(form = s.form.copy(officerName = cleanName))
+            val cleanNip = nip.trim()
+            val cleanBranch = branch.trim()
+            val targetName = if (cleanName.isNotBlank()) cleanName else current.name
+            val targetNip = if (cleanNip.isNotBlank()) cleanNip else current.nip
+            val targetBranch = if (cleanBranch.isNotBlank()) cleanBranch else current.branch
+            if (targetName != current.name || targetNip != current.nip || targetBranch != current.branch) {
+                prefsRepo.saveAoProfile(
+                    name = targetName,
+                    phone = current.phone,
+                    role = current.role.ifBlank { "ACCOUNT OFFICER" },
+                    nip = targetNip,
+                    branch = targetBranch
+                )
+                if (targetName != current.name) {
+                    _uiState.update { s ->
+                        s.copy(form = s.form.copy(officerName = targetName))
+                    }
                 }
             }
             if (aoSigSize != null) {
@@ -514,6 +536,44 @@ class AppViewModel(
                 }
                 if (savedPath.isNotBlank()) {
                     prefsRepo.saveSignature(savedPath, locked = true)
+                }
+            }
+        }
+    }
+
+    /**
+     * Mirrors AO profile saved inside KopnusCam back into main Pengaturan & Simulasi
+     * (preserving Nomor HP AO and signature).
+     */
+    fun syncAoFromCam(
+        name: String,
+        role: String,
+        nip: String,
+        branch: String
+    ) {
+        viewModelScope.launch {
+            val current = prefsRepo.getAoProfileOnce()
+            val targetName = name.trim().ifEmpty { current.name }
+            val targetRole = role.trim().ifEmpty { "ACCOUNT OFFICER" }
+            val targetNip = nip.trim()
+            val targetBranch = branch.trim()
+            if (targetName == current.name &&
+                targetRole == current.role &&
+                targetNip == current.nip &&
+                targetBranch == current.branch
+            ) {
+                return@launch
+            }
+            prefsRepo.saveAoProfile(
+                name = targetName,
+                phone = current.phone,
+                role = targetRole,
+                nip = targetNip,
+                branch = targetBranch
+            )
+            if (targetName != current.name) {
+                _uiState.update { s ->
+                    s.copy(form = s.form.copy(officerName = targetName))
                 }
             }
         }

@@ -32,6 +32,9 @@ class PreferencesRepository(private val context: Context) {
         val ADMIN_RATE_PERCENT = doublePreferencesKey("admin_rate_percent")
         val AO_NAME = stringPreferencesKey("ao_name")
         val AO_PHONE = stringPreferencesKey("ao_phone")
+        val AO_ROLE = stringPreferencesKey("ao_role")
+        val AO_NIP = stringPreferencesKey("ao_nip")
+        val AO_BRANCH = stringPreferencesKey("ao_branch")
         val AO_SIG_PATH = stringPreferencesKey("ao_sig_path")
         val AO_SIG_LOCKED = booleanPreferencesKey("ao_sig_locked")
         val AO_SIG_SIZE_LEVEL = intPreferencesKey("ao_sig_size_level")
@@ -52,6 +55,9 @@ class PreferencesRepository(private val context: Context) {
         AoProfile(
             name = prefs[Keys.AO_NAME] ?: "",
             phone = prefs[Keys.AO_PHONE] ?: "",
+            role = (prefs[Keys.AO_ROLE] ?: "").ifBlank { "ACCOUNT OFFICER" },
+            nip = prefs[Keys.AO_NIP] ?: "",
+            branch = prefs[Keys.AO_BRANCH] ?: "",
             signaturePath = prefs[Keys.AO_SIG_PATH] ?: "",
             signatureLocked = prefs[Keys.AO_SIG_LOCKED] ?: false,
             signatureSizeLevel = SignatureSizeHelper.clamp(
@@ -76,10 +82,19 @@ class PreferencesRepository(private val context: Context) {
         context.dataStore.edit { it[Keys.ADMIN_RATE_PERCENT] = ratePercent }
     }
 
-    suspend fun saveAoProfile(name: String, phone: String) {
+    suspend fun saveAoProfile(
+        name: String,
+        phone: String,
+        role: String = "ACCOUNT OFFICER",
+        nip: String = "",
+        branch: String = ""
+    ) {
         context.dataStore.edit {
             it[Keys.AO_NAME] = name.trim()
             it[Keys.AO_PHONE] = phone.trim()
+            it[Keys.AO_ROLE] = role.trim().ifEmpty { "ACCOUNT OFFICER" }
+            it[Keys.AO_NIP] = nip.trim()
+            it[Keys.AO_BRANCH] = branch.trim()
         }
     }
 

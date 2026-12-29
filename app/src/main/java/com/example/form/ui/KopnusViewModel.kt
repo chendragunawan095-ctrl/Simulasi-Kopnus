@@ -303,21 +303,39 @@ class KopnusViewModel(
     }
 
     /**
-     * Updates only AO name and/or AO signature in branch defaults (preserving NIP, Admin, CCO, Kacab, etc.).
+     * Updates AO name, NIP, branch, signature, and/or signature size in branch defaults.
      * Passing null leaves that field unchanged; passing empty string clears it.
      */
-    fun syncAoFromExternal(name: String? = null, signature: String? = null, aoSigSize: Int? = null) {
+    fun syncAoFromExternal(
+        name: String? = null,
+        nip: String? = null,
+        branch: String? = null,
+        signature: String? = null,
+        aoSigSize: Int? = null
+    ) {
         viewModelScope.launch {
             val current = withContext(Dispatchers.IO) { repository.getBranchDefaultsOnce() }
             val newName = name?.trim() ?: current.petugasNama
+            val newNip = nip?.trim() ?: current.petugasNik
+            val newBranch = branch?.trim()?.takeIf { it.isNotEmpty() } ?: current.namaCabang
+            val newKota = branch?.trim()?.takeIf { it.isNotEmpty() } ?: current.kotaCabang
             val newSig = signature ?: current.aoSignature
             val newSize = aoSigSize?.let { com.example.form.util.SignatureSizeHelper.clamp(it) } ?: current.aoSigSize
-            if (newName == current.petugasNama && newSig == current.aoSignature && newSize == current.aoSigSize) {
+            if (newName == current.petugasNama &&
+                newNip == current.petugasNik &&
+                newBranch == current.namaCabang &&
+                newKota == current.kotaCabang &&
+                newSig == current.aoSignature &&
+                newSize == current.aoSigSize
+            ) {
                 return@launch
             }
             repository.saveBranchDefaults(
                 current.copy(
                     petugasNama = newName,
+                    petugasNik = newNip,
+                    namaCabang = newBranch,
+                    kotaCabang = newKota,
                     aoSignature = newSig,
                     aoSigSize = newSize
                 )
@@ -330,6 +348,12 @@ class KopnusViewModel(
                     val existing = updated[FormKeys.PETUGAS_NAMA].orEmpty()
                     if (existing.isBlank() || existing.equals(current.petugasNama, ignoreCase = true)) {
                         updated[FormKeys.PETUGAS_NAMA] = newName
+                    }
+                }
+                if (nip != null) {
+                    val existingNip = updated[FormKeys.PETUGAS_NIK].orEmpty()
+                    if (existingNip.isBlank() || existingNip == current.petugasNik) {
+                        updated[FormKeys.PETUGAS_NIK] = newNip
                     }
                 }
                 if (signature != null) {
@@ -355,18 +379,34 @@ class KopnusViewModel(
      */
     fun syncInitialAoIfEmpty(
         aoName: String,
+        aoNip: String = "",
+        aoBranch: String = "",
         signaturePath: String,
-        onFillMainAo: (name: String, encodedSignature: String) -> Unit
+        onFillMainAo: (name: String, nip: String, branch: String, encodedSignature: String) -> Unit
     ) {
         viewModelScope.launch {
             val current = withContext(Dispatchers.IO) { repository.getBranchDefaultsOnce() }
             val cleanMainName = aoName.trim()
+            val cleanMainNip = aoNip.trim()
+            val cleanMainBranch = aoBranch.trim()
             var targetFormName = current.petugasNama
+            var targetFormNip = current.petugasNik
+            var targetFormBranch = current.namaCabang
+            var targetFormKota = current.kotaCabang
             var targetFormSig = current.aoSignature
             var needsFormSave = false
 
             if (targetFormName.isBlank() && cleanMainName.isNotBlank()) {
                 targetFormName = cleanMainName
+                needsFormSave = true
+            }
+            if (targetFormNip.isBlank() && cleanMainNip.isNotBlank()) {
+                targetFormNip = cleanMainNip
+                needsFormSave = true
+            }
+            if (targetFormBranch.isBlank() && cleanMainBranch.isNotBlank()) {
+                targetFormBranch = cleanMainBranch
+                targetFormKota = cleanMainBranch
                 needsFormSave = true
             }
             if (targetFormSig.isBlank() && signaturePath.isNotBlank()) {
@@ -390,17 +430,24 @@ class KopnusViewModel(
                 repository.saveBranchDefaults(
                     current.copy(
                         petugasNama = targetFormName,
+                        petugasNik = targetFormNip,
+                        namaCabang = targetFormBranch,
+                        kotaCabang = targetFormKota,
                         aoSignature = targetFormSig
                     )
                 )
             }
 
             val missingMainName = cleanMainName.isBlank() && current.petugasNama.isNotBlank()
+            val missingMainNip = cleanMainNip.isBlank() && current.petugasNik.isNotBlank()
+            val missingMainBranch = cleanMainBranch.isBlank() && current.namaCabang.isNotBlank()
             val missingMainSig = (signaturePath.isBlank() || !java.io.File(signaturePath).exists()) &&
                 current.aoSignature.isNotBlank()
-            if (missingMainName || missingMainSig) {
+            if (missingMainName || missingMainNip || missingMainBranch || missingMainSig) {
                 onFillMainAo(
                     if (missingMainName) current.petugasNama else "",
+                    if (missingMainNip) current.petugasNik else "",
+                    if (missingMainBranch) current.namaCabang else "",
                     if (missingMainSig) current.aoSignature else ""
                 )
             }

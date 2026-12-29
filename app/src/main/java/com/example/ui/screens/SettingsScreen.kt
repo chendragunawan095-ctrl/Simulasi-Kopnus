@@ -104,7 +104,7 @@ fun SettingsScreen(
     adminRatePercent: Double,
     savedSimCount: Int = 0,
     savedFormCount: Int = 0,
-    onSaveAoProfile: (String, String) -> Unit,
+    onSaveAoProfile: (name: String, phone: String, role: String, nip: String, branch: String) -> Unit,
     aoSignatureEncoded: String = "",
     aoSignatureSizeLevel: Int = 0,
     onSaveSignatureSizeLevel: (Int) -> Unit = {},
@@ -127,6 +127,9 @@ fun SettingsScreen(
     modifier: Modifier = Modifier
 ) {
     var nameInput by remember(aoProfile.name) { mutableStateOf(aoProfile.name) }
+    var roleInput by remember(aoProfile.role) { mutableStateOf(aoProfile.role.ifBlank { "ACCOUNT OFFICER" }) }
+    var nipInput by remember(aoProfile.nip) { mutableStateOf(aoProfile.nip) }
+    var branchInput by remember(aoProfile.branch) { mutableStateOf(aoProfile.branch) }
     var phoneInput by remember(aoProfile.phone) { mutableStateOf(aoProfile.phone) }
     var showAdminDialog by remember { mutableStateOf(false) }
     var showFullBackupDialog by remember { mutableStateOf(false) }
@@ -196,6 +199,43 @@ fun SettingsScreen(
                         )
 
                         OutlinedTextField(
+                            value = roleInput,
+                            onValueChange = { roleInput = it.uppercase() },
+                            label = { Text("Jabatan") },
+                            placeholder = { Text("ACCOUNT OFFICER") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_ao_role_input")
+                        )
+
+                        OutlinedTextField(
+                            value = nipInput,
+                            onValueChange = { nipInput = it },
+                            label = { Text("NIP / ID AO (Opsional)") },
+                            singleLine = true,
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_ao_nip_input")
+                        )
+
+                        OutlinedTextField(
+                            value = branchInput,
+                            onValueChange = { branchInput = it },
+                            label = { Text("Kantor Cabang / KCP") },
+                            placeholder = { Text("Contoh: Muara Bungo") },
+                            singleLine = true,
+                            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Words),
+                            shape = RoundedCornerShape(12.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("settings_ao_branch_input")
+                        )
+
+                        OutlinedTextField(
                             value = phoneInput,
                             onValueChange = { phoneInput = it },
                             label = { Text("Nomor HP AO") },
@@ -208,7 +248,7 @@ fun SettingsScreen(
                         )
 
                         Button(
-                            onClick = { onSaveAoProfile(nameInput, phoneInput) },
+                            onClick = { onSaveAoProfile(nameInput, phoneInput, roleInput.ifBlank { "ACCOUNT OFFICER" }, nipInput, branchInput) },
                             colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.primary),
                             shape = RoundedCornerShape(12.dp),
                             modifier = Modifier
@@ -231,7 +271,7 @@ fun SettingsScreen(
                             onSizeLevelChange = onSaveSignatureSizeLevel
                         )
                         Text(
-                            text = "Nama AO & Tanda Tangan AO otomatis sinkron dengan Pengaturan Cabang pada menu Formulir (ditampilkan pada laporan simulasi & berkas A4). Nomor HP AO tetap terpisah dari NIP / NIK AO.",
+                            text = "Isi sekali di sini, otomatis tersinkron ke Simulasi, Formulir (A4), dan stamp foto KopnusCam (Jabatan default: ACCOUNT OFFICER). Nomor HP AO tetap terpisah dari NIP / ID AO.",
                             style = MaterialTheme.typography.bodySmall,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )

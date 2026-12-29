@@ -29,12 +29,14 @@ fun KopnusCamHostScreen(
     viewModel: MainViewModel,
     onExitCam: () -> Unit,
     onProfileSaved: (EmployeeProfile) -> Unit,
+    onOpenCentralSettings: (() -> Unit)? = null,
 ) {
     KopnusposCamTheme {
         KopnusposAppRoot(
             viewModel = viewModel,
             onExitCam = onExitCam,
             onProfileSaved = onProfileSaved,
+            onOpenCentralSettings = onOpenCentralSettings,
         )
     }
 }

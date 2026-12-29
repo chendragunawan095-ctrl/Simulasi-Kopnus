@@ -86,8 +86,14 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.example.data.AppDatabase
 import com.example.data.LoanRepository
 import com.example.data.PreferencesRepository
+import com.example.cam.engine.DeviceCameraQualityHelper
 import com.example.cam.ui.KopnusCamHostScreen
+import com.example.cam.ui.UiEvent as CamUiEvent
+import com.example.cam.ui.components.BeautyBottomSheet
+import com.example.cam.ui.components.SecurityInspectorSheet
+import com.example.cam.ui.components.StampStyleBottomSheet
 import com.example.cam.ui.rememberKopnusCamViewModel
+import com.example.cam.ui.theme.KopnusposCamTheme
 import com.example.scan.ui.KopnusScanHostScreen
 import com.example.scan.ui.rememberKopnusScanViewModel
 import com.example.form.ui.FormHostScreen
@@ -113,7 +119,8 @@ import com.example.ui.components.TenorComparisonDialog
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.ReportScreen
-import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.SettingsHubScreen
+import com.example.ui.screens.SettingsSection
 import com.example.ui.screens.ToolsHubScreen
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
@@ -176,11 +183,20 @@ private fun KopnusposApp(
     val scanVm = rememberKopnusScanViewModel()
     val camUiState by camVm.uiState.collectAsStateWithLifecycle()
     val scanLibraryState by scanVm.libraryState.collectAsStateWithLifecycle()
+    val scanSettings by scanVm.settings.collectAsStateWithLifecycle()
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
     val formBranchDefaults by formVm.branchDefaults.collectAsStateWithLifecycle()
+    val formSelectedFont by formVm.selectedFont.collectAsStateWithLifecycle()
+    val formSelectedInk by formVm.selectedInk.collectAsStateWithLifecycle()
+    val formLayoutBackupSummary by formVm.layoutBackupSummary.collectAsStateWithLifecycle()
+    val formStampAoSignature by formVm.stampAoSignature.collectAsStateWithLifecycle()
+    val formStampAdminSignature by formVm.stampAdminSignature.collectAsStateWithLifecycle()
+    val formStampKacabSignature by formVm.stampKacabSignature.collectAsStateWithLifecycle()
+    val formSnackbarMsg by formVm.snackbarMessage.collectAsStateWithLifecycle()
     val savedForms = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items.orEmpty()
     val savedFormCount = savedForms.size
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
+    var settingsSection by remember { mutableStateOf(SettingsSection.HUB) }
     var showHistoryInReport by remember { mutableStateOf(false) }
     var activeTool by remember { mutableStateOf(ActiveTool.NONE) }
     var updateState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Idle) }
@@ -295,7 +311,23 @@ private fun KopnusposApp(
         }
     }
 
+    LaunchedEffect(formSnackbarMsg, uiState.activeTab) {
+        if (uiState.activeTab == AppTab.SETTINGS && !formSnackbarMsg.isNullOrBlank()) {
+            snackbarHostState.showSnackbar(formSnackbarMsg.orEmpty())
+            formVm.clearSnackbar()
+        }
+    }
+
+    LaunchedEffect(camVm) {
+        camVm.events.collect { event ->
+            if (event is CamUiEvent.ShowMessage && uiState.activeTab == AppTab.SETTINGS) {
+                snackbarHostState.showSnackbar(event.message)
+            }
+        }
+    }
+
     LaunchedEffect(Unit) {
+        camVm.setDeviceCameraCapabilities(DeviceCameraQualityHelper.queryCapabilities(context))
         val currentMainAo = viewModel.getAoProfileOnce()
         formVm.syncInitialAoIfEmpty(
             aoName = currentMainAo.name,
@@ -395,6 +427,11 @@ private fun KopnusposApp(
                     nip = profile.nip.takeIf { it.isNotBlank() },
                     branch = profile.branch.takeIf { it.isNotBlank() }
                 )
+            },
+            onOpenCentralSettings = {
+                activeTool = ActiveTool.NONE
+                settingsSection = SettingsSection.CAM
+                viewModel.selectTab(AppTab.SETTINGS)
             }
         )
         return
@@ -402,14 +439,21 @@ private fun KopnusposApp(
     if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.SCAN) {
         KopnusScanHostScreen(
             viewModel = scanVm,
-            onExitScan = { activeTool = ActiveTool.NONE }
+            onExitScan = { activeTool = ActiveTool.NONE },
+            onOpenCentralSettings = {
+                activeTool = ActiveTool.NONE
+                settingsSection = SettingsSection.SCAN
+                viewModel.selectTab(AppTab.SETTINGS)
+            }
         )
         return
     }
 
     // Intercept ALL back presses inside the app so users never exit accidentally
     BackHandler(enabled = true) {
-        if (uiState.activeTab != AppTab.CALCULATOR) {
+        if (uiState.activeTab == AppTab.SETTINGS && settingsSection != SettingsSection.HUB) {
+            settingsSection = SettingsSection.HUB
+        } else if (uiState.activeTab != AppTab.CALCULATOR) {
             viewModel.selectTab(AppTab.CALCULATOR)
         } else {
             viewModel.notifyUseLogoutToExit()
@@ -420,12 +464,13 @@ private fun KopnusposApp(
         val useRail = maxWidth >= 700.dp
         val inFormTab = uiState.activeTab == AppTab.FORM
         val inFormSubpage = inFormTab && formSubScreen != FormSubScreen.HOME
+        val inSettingsSubpage = uiState.activeTab == AppTab.SETTINGS && settingsSection != SettingsSection.HUB
 
         Scaffold(
             snackbarHost = { SnackbarHost(hostState = snackbarHostState) },
             containerColor = MaterialTheme.colorScheme.background,
             topBar = {
-                if (!inFormTab) {
+                if (!inFormTab && !inSettingsSubpage) {
                     KopnusposTopBar(
                         activeTab = uiState.activeTab,
                         darkMode = darkMode,
@@ -435,7 +480,7 @@ private fun KopnusposApp(
                 }
             },
             bottomBar = {
-                if (!useRail && !inFormSubpage) {
+                if (!useRail && !inFormSubpage && !inSettingsSubpage) {
                     Column(modifier = Modifier.fillMaxWidth()) {
                         HorizontalDivider(
                             color = MaterialTheme.colorScheme.outlineVariant,
@@ -449,7 +494,12 @@ private fun KopnusposApp(
                                 val selected = tab == uiState.activeTab
                                 NavigationBarItem(
                                     selected = selected,
-                                    onClick = { viewModel.selectTab(tab) },
+                                    onClick = {
+                                        if (tab == AppTab.SETTINGS) {
+                                            settingsSection = SettingsSection.HUB
+                                        }
+                                        viewModel.selectTab(tab)
+                                    },
                                     icon = {
                                         Icon(
                                             imageVector = tabIcon(tab, selected),
@@ -483,7 +533,7 @@ private fun KopnusposApp(
                     .fillMaxSize()
                     .padding(innerPadding)
             ) {
-                if (useRail && !inFormSubpage) {
+                if (useRail && !inFormSubpage && !inSettingsSubpage) {
                     NavigationRail(
                         containerColor = MaterialTheme.colorScheme.surface,
                         modifier = Modifier.fillMaxHeight()
@@ -493,7 +543,12 @@ private fun KopnusposApp(
                             val selected = tab == uiState.activeTab
                             NavigationRailItem(
                                 selected = selected,
-                                onClick = { viewModel.selectTab(tab) },
+                                onClick = {
+                                    if (tab == AppTab.SETTINGS) {
+                                        settingsSection = SettingsSection.HUB
+                                    }
+                                    viewModel.selectTab(tab)
+                                },
                                 icon = {
                                     Icon(
                                         imageVector = tabIcon(tab, selected),
@@ -661,6 +716,10 @@ private fun KopnusposApp(
                                     nip = aoNip.takeIf { it.isNotBlank() },
                                     branch = branch.takeIf { it.isNotBlank() }
                                 )
+                            },
+                            onOpenCentralSettings = {
+                                settingsSection = SettingsSection.FORM
+                                viewModel.selectTab(AppTab.SETTINGS)
                             }
                         )
                         AppTab.TOOLS -> ToolsHubScreen(
@@ -669,9 +728,14 @@ private fun KopnusposApp(
                             scanDocumentCount = scanLibraryState.allDocumentsCount,
                             onOpenKopnusCam = { activeTool = ActiveTool.CAM },
                             onOpenKopnusScan = { activeTool = ActiveTool.SCAN },
-                            onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) }
+                            onOpenSettings = {
+                                settingsSection = SettingsSection.HUB
+                                viewModel.selectTab(AppTab.SETTINGS)
+                            }
                         )
-                        AppTab.SETTINGS -> SettingsScreen(
+                        AppTab.SETTINGS -> SettingsHubScreen(
+                            section = settingsSection,
+                            onSectionChange = { settingsSection = it },
                             aoProfile = aoProfile,
                             accountInfo = accountInfo,
                             darkMode = darkMode,
@@ -704,9 +768,6 @@ private fun KopnusposApp(
                                     formVm.syncAoFromExternal(signature = synced)
                                 }
                             },
-                            onSaveSignature = viewModel::saveAoSignature,
-                            onUnlockSignature = viewModel::unlockAoSignature,
-                            onClearSignature = viewModel::clearAoSignature,
                             onSaveAdminRatePercent = viewModel::saveAdminRatePercent,
                             onOpenInsuranceMaster = { viewModel.setInsuranceMasterVisible(true) },
                             onToggleDarkMode = viewModel::toggleDarkMode,
@@ -726,10 +787,89 @@ private fun KopnusposApp(
                             onCheckForUpdate = ::checkForAppUpdate,
                             onStartUpdateDownload = ::startUpdateDownload,
                             onCancelUpdateDownload = ::cancelUpdateDownload,
-                            onInstallDownloadedApk = ::requestInstallWithPermission
+                            onInstallDownloadedApk = ::requestInstallWithPermission,
+                            formDefaults = formBranchDefaults,
+                            formSelectedFont = formSelectedFont,
+                            formSelectedInk = formSelectedInk,
+                            formLayoutBackupSummary = formLayoutBackupSummary,
+                            formStampAoSignature = formStampAoSignature,
+                            formStampAdminSignature = formStampAdminSignature,
+                            formStampKacabSignature = formStampKacabSignature,
+                            onFormSelectFont = formVm::selectPdfFont,
+                            onFormSelectInk = formVm::selectPdfInk,
+                            onFormExportLayoutBackup = { uri -> formVm.exportLayoutBackupToUri(context, uri) },
+                            onFormShareLayoutBackup = { formVm.shareLayoutBackupFile(context) },
+                            onFormImportLayoutBackup = { uri ->
+                                formVm.importLayoutBackupFromUri(context, uri, regeneratePdf = false)
+                            },
+                            onFormSaveDefaults = { updated ->
+                                formVm.saveBranchDefaults(updated)
+                            },
+                            onFormToggleStampAo = formVm::setStampAoSignature,
+                            onFormToggleStampAdmin = formVm::setStampAdminSignature,
+                            onFormToggleStampKacab = formVm::setStampKacabSignature,
+                            camUiState = camUiState,
+                            onCamSaveProfile = { profile ->
+                                camVm.saveEmployeeProfile(profile) { saved ->
+                                    viewModel.syncAoFromCam(
+                                        name = saved.name,
+                                        role = saved.role,
+                                        nip = saved.nip,
+                                        branch = saved.branch
+                                    )
+                                    formVm.syncAoFromExternal(
+                                        name = saved.name.takeIf { it.isNotBlank() },
+                                        nip = saved.nip.takeIf { it.isNotBlank() },
+                                        branch = saved.branch.takeIf { it.isNotBlank() }
+                                    )
+                                }
+                            },
+                            onCamSaveGeofence = camVm::saveGeofenceConfig,
+                            onCamUpdateStampPrefs = camVm::updateStampPreferences,
+                            onCamUpdatePhotoResolution = camVm::updatePhotoResolution,
+                            onCamUpdateJpegQuality = camVm::updateJpegQuality,
+                            onCamOpenBeautySheet = { camVm.setBeautySheetVisible(true) },
+                            onCamOpenStampSheet = { camVm.setStampSheetVisible(true) },
+                            onCamOpenSecuritySheet = { camVm.setSecuritySheetVisible(true) },
+                            scanSettings = scanSettings,
+                            onScanDefaultFilterChange = scanVm::setDefaultFilter,
+                            onScanDefaultQualityChange = scanVm::setDefaultQuality,
+                            onScanDefaultPaperSizeChange = scanVm::setDefaultPaperSize,
+                            onScanAutoSaveToDownloadsChange = scanVm::setAutoSaveToDownloads,
+                            onScanAdminWhatsAppChange = scanVm::setAdminWhatsApp
                         )
                     }
                 }
+            }
+        }
+    }
+
+    if (uiState.activeTab == AppTab.SETTINGS && settingsSection == SettingsSection.CAM) {
+        KopnusposCamTheme(darkTheme = true) {
+            if (camUiState.showBeautySheet) {
+                BeautyBottomSheet(
+                    beauty = camUiState.beauty,
+                    onSelectPreset = camVm::selectBeautyPreset,
+                    onResetPreset = camVm::resetBeautyToPreset,
+                    onUpdateSliders = camVm::updateBeautySliders,
+                    onDismiss = { camVm.setBeautySheetVisible(false) }
+                )
+            }
+            if (camUiState.showStampSheet) {
+                StampStyleBottomSheet(
+                    stamp = camUiState.stamp,
+                    onSelectStyle = camVm::updateStampStyle,
+                    onSelectPosition = camVm::updateStampPosition,
+                    onUpdatePrefs = camVm::updateStampPreferences,
+                    onDismiss = { camVm.setStampSheetVisible(false) }
+                )
+            }
+            if (camUiState.showSecuritySheet) {
+                SecurityInspectorSheet(
+                    report = camUiState.gps.security,
+                    onRefreshGps = camVm::refreshLocation,
+                    onDismiss = { camVm.setSecuritySheetVisible(false) }
+                )
             }
         }
     }

@@ -111,7 +111,15 @@ fun KopnusposAppRoot(
     viewModel: MainViewModel,
     onExitCam: (() -> Unit)? = null,
     onProfileSaved: ((com.example.cam.data.model.EmployeeProfile) -> Unit)? = null,
+    onOpenCentralSettings: (() -> Unit)? = null,
 ) {
+    val activeDestinations = remember(onOpenCentralSettings) {
+        if (onOpenCentralSettings != null) {
+            navDestinations.filter { it.tab != AppTab.PROFILE }
+        } else {
+            navDestinations
+        }
+    }
     val context = androidx.compose.ui.platform.LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val uiState by viewModel.uiState.collectAsStateWithLifecycle()
@@ -219,7 +227,7 @@ fun KopnusposAppRoot(
                             )
                         },
                     ) {
-                        navDestinations.forEach { dest ->
+                        activeDestinations.forEach { dest ->
                             val selected = uiState.selectedTab == dest.tab
                             NavigationBarItem(
                                 selected = selected,
@@ -265,7 +273,7 @@ fun KopnusposAppRoot(
                                 )
                             },
                     ) {
-                        navDestinations.forEach { dest ->
+                        activeDestinations.forEach { dest ->
                             val selected = uiState.selectedTab == dest.tab
                             NavigationRailItem(
                                 selected = selected,
@@ -314,7 +322,13 @@ fun KopnusposAppRoot(
                                 onOpenVisitSheet = { viewModel.setVisitSheetVisible(true) },
                                 onOpenSecuritySheet = { viewModel.setSecuritySheetVisible(true) },
                                 onSelectActivity = viewModel::selectActivityNote,
-                                onOpenProfileTab = { viewModel.selectTab(AppTab.PROFILE) },
+                                onOpenProfileTab = {
+                                    if (onOpenCentralSettings != null) {
+                                        onOpenCentralSettings()
+                                    } else {
+                                        viewModel.selectTab(AppTab.PROFILE)
+                                    }
+                                },
                                 onOpenLatestPhoto = {
                                     val latest = uiState.latestPhoto
                                     if (latest != null) {

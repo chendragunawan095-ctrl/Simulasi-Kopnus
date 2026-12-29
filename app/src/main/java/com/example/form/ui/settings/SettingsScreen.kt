@@ -81,6 +81,12 @@ import com.example.form.ui.theme.PosOrangeBright
 import com.example.form.ui.theme.PosOrangeContainer
 import com.example.form.ui.theme.PosOrangeDark
 
+enum class FormSettingsMode {
+    ALL,
+    OFFICERS_ONLY,
+    FORM_LAYOUT_ONLY
+}
+
 @Composable
 fun SettingsScreen(
     defaults: BranchDefaults,
@@ -99,7 +105,11 @@ fun SettingsScreen(
     stampKacabSignature: Boolean = true,
     onToggleStampAo: (Boolean) -> Unit = {},
     onToggleStampAdmin: (Boolean) -> Unit = {},
-    onToggleStampKacab: (Boolean) -> Unit = {}
+    onToggleStampKacab: (Boolean) -> Unit = {},
+    mode: FormSettingsMode = FormSettingsMode.ALL,
+    showHeader: Boolean = true,
+    showAoIdentityFields: Boolean = true,
+    topHeaderContent: (@Composable () -> Unit)? = null
 ) {
     val exportBackupLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.CreateDocument("application/json")
@@ -163,42 +173,44 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(innerPadding)
         ) {
-            // Modern gradient Navy header matching HomeScreen
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
-                    .background(Brush.linearGradient(listOf(KopnusNavyDark, KopnusNavy, KopnusNavyMid)))
-                    .drawBehind {
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(PosOrange.copy(alpha = 0.28f), Color.Transparent),
-                                center = Offset(size.width * 0.94f, size.height * 0.2f),
-                                radius = size.width * 0.50f
-                            ),
-                            radius = size.width * 0.50f,
-                            center = Offset(size.width * 0.94f, size.height * 0.2f)
+            if (showHeader) {
+                // Modern gradient Navy header matching HomeScreen
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(bottomStart = 24.dp, bottomEnd = 24.dp))
+                        .background(Brush.linearGradient(listOf(KopnusNavyDark, KopnusNavy, KopnusNavyMid)))
+                        .drawBehind {
+                            drawCircle(
+                                brush = Brush.radialGradient(
+                                    colors = listOf(PosOrange.copy(alpha = 0.28f), Color.Transparent),
+                                    center = Offset(size.width * 0.94f, size.height * 0.2f),
+                                    radius = size.width * 0.50f
+                                ),
+                                radius = size.width * 0.50f,
+                                center = Offset(size.width * 0.94f, size.height * 0.2f)
+                            )
+                            drawRect(
+                                brush = Brush.horizontalGradient(listOf(PosOrange, PosOrangeBright, Color.Transparent)),
+                                topLeft = Offset(0f, size.height - 4.dp.toPx()),
+                                size = Size(size.width, 4.dp.toPx())
+                            )
+                        }
+                        .padding(horizontal = 20.dp, vertical = 18.dp)
+                ) {
+                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Text(
+                            text = "Pengaturan Cabang",
+                            style = MaterialTheme.typography.headlineSmall,
+                            fontWeight = FontWeight.Bold,
+                            color = Color.White
                         )
-                        drawRect(
-                            brush = Brush.horizontalGradient(listOf(PosOrange, PosOrangeBright, Color.Transparent)),
-                            topLeft = Offset(0f, size.height - 4.dp.toPx()),
-                            size = Size(size.width, 4.dp.toPx())
+                        Text(
+                            text = "Atur identitas, NIP petugas, dan contoh tanda tangan bersih otomatis untuk semua berkas A4.",
+                            style = MaterialTheme.typography.bodySmall,
+                            color = Color.White.copy(alpha = 0.80f)
                         )
                     }
-                    .padding(horizontal = 20.dp, vertical = 18.dp)
-            ) {
-                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                    Text(
-                        text = "Pengaturan Cabang",
-                        style = MaterialTheme.typography.headlineSmall,
-                        fontWeight = FontWeight.Bold,
-                        color = Color.White
-                    )
-                    Text(
-                        text = "Atur identitas, NIP petugas, dan contoh tanda tangan bersih otomatis untuk semua berkas A4.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = Color.White.copy(alpha = 0.80f)
-                    )
                 }
             }
 
@@ -207,67 +219,79 @@ fun SettingsScreen(
                 contentPadding = PaddingValues(16.dp),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                item {
-                    SectionCard(
-                        title = "Identitas Cabang",
-                        subtitle = "Otomatis dipakai sebagai kota & cabang penandatanganan di semua berkas.",
-                        icon = Icons.Rounded.Business
-                    ) {
-                        FormTextField(
-                            label = "Kota Penandatanganan",
-                            value = kotaCabang,
-                            onValueChange = { kotaCabang = it },
-                            placeholder = "Contoh: Muara Bungo",
-                            capitalization = KeyboardCapitalization.Words
-                        )
-                        FormTextField(
-                            label = "Nama Cabang KSP Nusantara",
-                            value = namaCabang,
-                            onValueChange = { namaCabang = it },
-                            placeholder = "Contoh: Muara Bungo",
-                            capitalization = KeyboardCapitalization.Words
-                        )
+                if (topHeaderContent != null) {
+                    item {
+                        topHeaderContent()
                     }
                 }
 
-                item {
-                    SectionCard(
-                        title = "1. AO (Account Officer)",
-                        subtitle = "Tercetak di: Pembukaan Rekening (Petugas kolom 1) & TTU (Yang Menyerahkan).",
-                        icon = Icons.Rounded.Badge,
-                        accentOrange = true
-                    ) {
-                        FormTextField(
-                            label = "Nama AO",
-                            value = aoNama,
-                            onValueChange = { aoNama = it },
-                            capitalization = KeyboardCapitalization.Words
-                        )
-                        FormTextField(
-                            label = "NIP / NIK AO",
-                            value = aoNik,
-                            onValueChange = { aoNik = it },
-                            mono = true
-                        )
-                        SignatureStampToggleRow(
-                            roleLabel = "AO",
-                            checked = stampAoSignature,
-                            onCheckedChange = onToggleStampAo,
-                            testTag = "toggle_stamp_ao_sig"
-                        )
-                        SignatureSlotCard(
-                            label = "Tanda Tangan AO",
-                            subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
-                            encoded = aoSignature,
-                            onSave = { aoSignature = it },
-                            testTagPrefix = "settings_ao_sig",
-                            sizeLevel = aoSigSize,
-                            onSizeLevelChange = { aoSigSize = it }
-                        )
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) {
+                    item {
+                        SectionCard(
+                            title = "Identitas Cabang",
+                            subtitle = "Otomatis dipakai sebagai kota & cabang penandatanganan di semua berkas.",
+                            icon = Icons.Rounded.Business
+                        ) {
+                            FormTextField(
+                                label = "Kota Penandatanganan",
+                                value = kotaCabang,
+                                onValueChange = { kotaCabang = it },
+                                placeholder = "Contoh: Muara Bungo",
+                                capitalization = KeyboardCapitalization.Words
+                            )
+                            FormTextField(
+                                label = "Nama Cabang KSP Nusantara",
+                                value = namaCabang,
+                                onValueChange = { namaCabang = it },
+                                placeholder = "Contoh: Muara Bungo",
+                                capitalization = KeyboardCapitalization.Words
+                            )
+                        }
+                    }
+
+                    item {
+                        SectionCard(
+                            title = if (showAoIdentityFields) "1. AO (Account Officer)" else "1. Cetak TTD AO di Formulir A4",
+                            subtitle = "Tercetak di: Pembukaan Rekening (Petugas kolom 1) & TTU (Yang Menyerahkan).",
+                            icon = Icons.Rounded.Badge,
+                            accentOrange = true
+                        ) {
+                            if (showAoIdentityFields) {
+                                FormTextField(
+                                    label = "Nama AO",
+                                    value = aoNama,
+                                    onValueChange = { aoNama = it },
+                                    capitalization = KeyboardCapitalization.Words
+                                )
+                                FormTextField(
+                                    label = "NIP / NIK AO",
+                                    value = aoNik,
+                                    onValueChange = { aoNik = it },
+                                    mono = true
+                                )
+                            }
+                            SignatureStampToggleRow(
+                                roleLabel = "AO",
+                                checked = stampAoSignature,
+                                onCheckedChange = onToggleStampAo,
+                                testTag = "toggle_stamp_ao_sig"
+                            )
+                            if (showAoIdentityFields) {
+                                SignatureSlotCard(
+                                    label = "Tanda Tangan AO",
+                                    subtitle = "Pilih foto dari galeri untuk hapus latar otomatis atau gambar langsung.",
+                                    encoded = aoSignature,
+                                    onSave = { aoSignature = it },
+                                    testTagPrefix = "settings_ao_sig",
+                                    sizeLevel = aoSigSize,
+                                    onSizeLevelChange = { aoSigSize = it }
+                                )
+                            }
+                        }
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) item {
                     SectionCard(
                         title = "2. Admin",
                         subtitle = "Tercetak di: Pembukaan Rek (Diperiksa), Beda Identitas (Mengetahui — tengah), & TTPJ (Yang Menerima — tengah).",
@@ -303,7 +327,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) item {
                     SectionCard(
                         title = "3. CCO (Petugas Mutasi)",
                         subtitle = "PIC khusus berkas yang memerlukan Mutasi Taspen atau Mutasi ASABRI (gaji belum di Kantor Pos).",
@@ -324,7 +348,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) item {
                     SectionCard(
                         title = "4. Kepala Cabang",
                         subtitle = "Tercetak di: Aplikasi hal. 2 (KSP Nusantara + NIP), Pembukaan Rek (Disetujui), TTU (Mengetahui), SPM Dantal, Beda Identitas (Menyetujui — kanan), TTPJ (Mengetahui — kanan), & SPK hal. 3.",
@@ -377,7 +401,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) item {
                     Button(
                         onClick = {
                             onSaveDefaults(
@@ -417,7 +441,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.OFFICERS_ONLY) item {
                     SectionCard(
                         title = "Gaya Tulisan & Tinta PDF",
                         subtitle = "Pilih font resmi (Arial, Times New Roman) atau tulisan tangan rapi untuk mengisi formulir A4.",
@@ -433,7 +457,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.OFFICERS_ONLY) item {
                     SectionCard(
                         title = "Cadangan Atur Posisi PDF",
                         subtitle = "Simpan atau unggah ulang file .json tata letak agar tidak perlu mengatur manual saat instal ulang.",
@@ -520,7 +544,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.FORM_LAYOUT_ONLY) item {
                     SectionCard(
                         title = "Jika Ada Pergantian Petugas",
                         subtitle = "Cukup perbarui nama, NIP, dan tanda tangan di posisi yang berganti.",
@@ -534,7 +558,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode == FormSettingsMode.ALL) item {
                     Surface(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -587,7 +611,7 @@ fun SettingsScreen(
                     }
                 }
 
-                item {
+                if (mode != FormSettingsMode.OFFICERS_ONLY) item {
                     SectionCard(
                         title = "Kompatibel & Penyimpanan Offline",
                         subtitle = "Berjalan 100% offline pada perangkat Android 32-bit & 64-bit.",

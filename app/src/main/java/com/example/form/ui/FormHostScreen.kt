@@ -79,6 +79,7 @@ fun FormHostScreen(
         previousAoSignature: String,
         aoSigSize: Int
     ) -> Unit = { _, _, _, _, _, _ -> },
+    onOpenCentralSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val context = LocalContext.current
@@ -168,7 +169,11 @@ fun FormHostScreen(
                         }
                     },
                     onOpenSettings = {
-                        onSubScreenChange(FormSubScreen.SETTINGS)
+                        if (onOpenCentralSettings != null) {
+                            onOpenCentralSettings()
+                        } else {
+                            onSubScreenChange(FormSubScreen.SETTINGS)
+                        }
                     }
                 )
                 FormSubScreen.SETTINGS -> SettingsScreen(

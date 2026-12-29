@@ -1,5 +1,6 @@
 package com.example.cam.ui.screens
 
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -94,6 +95,9 @@ fun ProfileScreen(
     onOpenStampSheet: () -> Unit,
     onOpenSecuritySheet: () -> Unit,
     onExitCam: (() -> Unit)? = null,
+    showHeader: Boolean = true,
+    showIdentityFields: Boolean = true,
+    onOpenCentralAoSettings: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var name by remember { mutableStateOf(uiState.profile.name) }
@@ -123,7 +127,7 @@ fun ProfileScreen(
         modifier = modifier
             .fillMaxSize()
             .background(DeepObsidian)
-            .statusBarsPadding()
+            .then(if (showHeader) Modifier.statusBarsPadding() else Modifier)
             .verticalScroll(rememberScrollState()),
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -134,7 +138,7 @@ fun ProfileScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
-            if (onExitCam != null) {
+            if (showHeader && onExitCam != null) {
                 Surface(
                     onClick = onExitCam,
                     shape = RoundedCornerShape(50),
@@ -165,23 +169,25 @@ fun ProfileScreen(
                     }
                 }
             }
-            // Header
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
-            ) {
-                KopnusposEmblemBadge(sizeDp = 40)
-                Column {
-                    Text(
-                        text = stringResource(R.string.profile_title),
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = PureIvory,
-                    )
-                    Text(
-                        text = stringResource(R.string.profile_subtitle),
-                        style = MaterialTheme.typography.bodySmall,
-                        color = SlateMuted,
-                    )
+            if (showHeader) {
+                // Header
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(12.dp),
+                ) {
+                    KopnusposEmblemBadge(sizeDp = 40)
+                    Column {
+                        Text(
+                            text = stringResource(R.string.profile_title),
+                            style = MaterialTheme.typography.headlineSmall,
+                            color = PureIvory,
+                        )
+                        Text(
+                            text = stringResource(R.string.profile_subtitle),
+                            style = MaterialTheme.typography.bodySmall,
+                            color = SlateMuted,
+                        )
+                    }
                 }
             }
 
@@ -228,60 +234,106 @@ fun ProfileScreen(
                         unfocusedTextColor = PureIvory,
                     )
 
-                    OutlinedTextField(
-                        value = name,
-                        onValueChange = {
-                            name = it
-                            if (showNameError && it.isNotBlank()) showNameError = false
-                        },
-                        label = { Text(stringResource(R.string.field_employee_name)) },
-                        placeholder = { Text(stringResource(R.string.field_employee_name_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = PosOrange) },
-                        isError = showNameError,
-                        supportingText = if (showNameError) {
-                            { Text(stringResource(R.string.pref_name_required)) }
-                        } else null,
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_name_input"),
-                    )
+                    if (showIdentityFields) {
+                        OutlinedTextField(
+                            value = name,
+                            onValueChange = {
+                                name = it
+                                if (showNameError && it.isNotBlank()) showNameError = false
+                            },
+                            label = { Text(stringResource(R.string.field_employee_name)) },
+                            placeholder = { Text(stringResource(R.string.field_employee_name_hint)) },
+                            leadingIcon = { Icon(Icons.Rounded.Person, contentDescription = null, tint = PosOrange) },
+                            isError = showNameError,
+                            supportingText = if (showNameError) {
+                                { Text(stringResource(R.string.pref_name_required)) }
+                            } else null,
+                            singleLine = true,
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_name_input"),
+                        )
 
-                    OutlinedTextField(
-                        value = nip,
-                        onValueChange = { nip = it },
-                        label = { Text(stringResource(R.string.field_employee_nip)) },
-                        placeholder = { Text(stringResource(R.string.field_employee_nip_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null, tint = SlateMuted) },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("profile_nip_input"),
-                    )
+                        OutlinedTextField(
+                            value = nip,
+                            onValueChange = { nip = it },
+                            label = { Text(stringResource(R.string.field_employee_nip)) },
+                            placeholder = { Text(stringResource(R.string.field_employee_nip_hint)) },
+                            leadingIcon = { Icon(Icons.Rounded.Badge, contentDescription = null, tint = SlateMuted) },
+                            singleLine = true,
+                            colors = fieldColors,
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("profile_nip_input"),
+                        )
 
-                    OutlinedTextField(
-                        value = role,
-                        onValueChange = { role = it },
-                        label = { Text(stringResource(R.string.field_employee_role)) },
-                        placeholder = { Text(stringResource(R.string.field_employee_role_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Work, contentDescription = null, tint = SlateMuted) },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        OutlinedTextField(
+                            value = role,
+                            onValueChange = { role = it },
+                            label = { Text(stringResource(R.string.field_employee_role)) },
+                            placeholder = { Text(stringResource(R.string.field_employee_role_hint)) },
+                            leadingIcon = { Icon(Icons.Rounded.Work, contentDescription = null, tint = SlateMuted) },
+                            singleLine = true,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
 
-                    OutlinedTextField(
-                        value = branch,
-                        onValueChange = { branch = it },
-                        label = { Text(stringResource(R.string.field_branch_name)) },
-                        placeholder = { Text(stringResource(R.string.field_branch_name_hint)) },
-                        leadingIcon = { Icon(Icons.Rounded.Business, contentDescription = null, tint = SlateMuted) },
-                        singleLine = true,
-                        colors = fieldColors,
-                        modifier = Modifier.fillMaxWidth(),
-                    )
+                        OutlinedTextField(
+                            value = branch,
+                            onValueChange = { branch = it },
+                            label = { Text(stringResource(R.string.field_branch_name)) },
+                            placeholder = { Text(stringResource(R.string.field_branch_name_hint)) },
+                            leadingIcon = { Icon(Icons.Rounded.Business, contentDescription = null, tint = SlateMuted) },
+                            singleLine = true,
+                            colors = fieldColors,
+                            modifier = Modifier.fillMaxWidth(),
+                        )
+                    } else {
+                        Surface(
+                            shape = RoundedCornerShape(14.dp),
+                            color = NavySurface,
+                            border = BorderStroke(1.dp, PosOrange.copy(alpha = 0.45f)),
+                            modifier = Modifier.fillMaxWidth(),
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 10.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = name.ifBlank { "Data AO belum diisi" },
+                                        style = MaterialTheme.typography.titleSmall,
+                                        fontWeight = FontWeight.Bold,
+                                        color = PureIvory,
+                                    )
+                                    Text(
+                                        text = buildString {
+                                            append(role.ifBlank { "ACCOUNT OFFICER" })
+                                            if (branch.isNotBlank()) append(" • $branch")
+                                            if (nip.isNotBlank()) append(" • NIP $nip")
+                                        },
+                                        style = MaterialTheme.typography.bodySmall,
+                                        color = SlateMuted,
+                                    )
+                                }
+                                if (onOpenCentralAoSettings != null) {
+                                    Spacer(Modifier.width(8.dp))
+                                    OutlinedButton(
+                                        onClick = onOpenCentralAoSettings,
+                                        shape = RoundedCornerShape(10.dp),
+                                        border = BorderStroke(1.dp, PosOrange),
+                                        modifier = Modifier.height(48.dp),
+                                    ) {
+                                        Text("Ubah AO", color = PosOrangeSoft, maxLines = 1)
+                                    }
+                                }
+                            }
+                        }
+                    }
 
                     OutlinedTextField(
                         value = defaultActivity,
@@ -296,7 +348,7 @@ fun ProfileScreen(
 
                     Button(
                         onClick = {
-                            if (name.trim().isEmpty()) {
+                            if (showIdentityFields && name.trim().isEmpty()) {
                                 showNameError = true
                             } else {
                                 onSaveProfile(previewProfile)
@@ -311,7 +363,10 @@ fun ProfileScreen(
                     ) {
                         Icon(Icons.Rounded.Save, contentDescription = null, modifier = Modifier.size(18.dp))
                         Spacer(modifier = Modifier.width(8.dp))
-                        Text(stringResource(R.string.pref_save_button), fontWeight = FontWeight.Bold)
+                        Text(
+                            text = if (showIdentityFields) stringResource(R.string.pref_save_button) else "Simpan Catatan Aktivitas",
+                            fontWeight = FontWeight.Bold,
+                        )
                     }
                 }
             }

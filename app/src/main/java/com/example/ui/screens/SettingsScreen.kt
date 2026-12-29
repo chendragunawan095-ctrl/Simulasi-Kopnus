@@ -672,7 +672,7 @@ fun SettingsScreen(
 }
 
 @Composable
-private fun BackupRestoreCard(
+internal fun BackupRestoreCard(
     savedSimCount: Int,
     savedFormCount: Int,
     onExportAll: () -> Unit,
@@ -765,7 +765,7 @@ private fun BackupRestoreCard(
 }
 
 @Composable
-private fun AppUpdateCard(
+internal fun AppUpdateCard(
     updateState: AppUpdateUiState,
     onCheckForUpdate: () -> Unit,
     onStartDownload: (AppUpdateInfo) -> Unit,

@@ -92,11 +92,13 @@ fun rememberKopnusScanViewModel(): ScannerViewModel {
 fun KopnusScanHostScreen(
     viewModel: ScannerViewModel,
     onExitScan: () -> Unit,
+    onOpenCentralSettings: (() -> Unit)? = null,
 ) {
     KopnusScanTheme {
         KopnusScanRoot(
             vm = viewModel,
             onExitScan = onExitScan,
+            onOpenCentralSettings = onOpenCentralSettings,
         )
     }
 }
@@ -105,6 +107,7 @@ fun KopnusScanHostScreen(
 private fun KopnusScanRoot(
     vm: ScannerViewModel,
     onExitScan: () -> Unit,
+    onOpenCentralSettings: (() -> Unit)? = null,
 ) {
     val context = LocalContext.current
     val lifecycleOwner = LocalLifecycleOwner.current
@@ -208,7 +211,11 @@ private fun KopnusScanRoot(
         val adminNumber = settings.adminWhatsApp
         if (adminNumber.isBlank()) {
             vm.showMessage("Atur Nomor WA Admin terlebih dahulu di Pengaturan.")
-            navController.navigate(ScanRoutes.SETTINGS)
+            if (onOpenCentralSettings != null) {
+                onOpenCentralSettings()
+            } else {
+                navController.navigate(ScanRoutes.SETTINGS)
+            }
             return
         }
         val intent = vm.repository.buildWhatsAppAdminShareIntent(
@@ -272,7 +279,11 @@ private fun KopnusScanRoot(
                         launchGalleryPicker()
                     },
                     onOpenSettings = {
-                        navController.navigate(ScanRoutes.SETTINGS)
+                        if (onOpenCentralSettings != null) {
+                            onOpenCentralSettings()
+                        } else {
+                            navController.navigate(ScanRoutes.SETTINGS)
+                        }
                     },
                     onOpenDocument = { doc ->
                         navController.navigate(ScanRoutes.viewer(doc.id))

@@ -72,8 +72,11 @@ fun SettingsScreen(
     onAutoSaveToDownloadsChange: (Boolean) -> Unit,
     onAdminWhatsAppChange: (String) -> Unit,
     onBack: () -> Unit,
+    showHeader: Boolean = true,
 ) {
-    BackHandler(onBack = onBack)
+    if (showHeader) {
+        BackHandler(onBack = onBack)
+    }
 
     var waInput by remember(settings.adminWhatsApp) {
         mutableStateOf(settings.adminWhatsApp)
@@ -88,62 +91,64 @@ fun SettingsScreen(
                 .fillMaxSize()
                 .padding(bottom = innerPadding.calculateBottomPadding()),
         ) {
-            // Full-bleed Navy Corporate Header with Kopnuspos Orange Ribbon
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(
-                        Brush.verticalGradient(
-                            colors = listOf(BrandHeroTop, BrandHeroBottom),
-                        ),
-                    ),
-            ) {
-                Row(
+            if (showHeader) {
+                // Full-bleed Navy Corporate Header with Kopnuspos Orange Ribbon
+                Column(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .windowInsetsPadding(WindowInsets.statusBars)
-                        .padding(horizontal = 8.dp, vertical = 10.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.testTag("settings_back_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = stringResource(R.string.action_back),
-                            tint = Color.White,
-                        )
-                    }
-                    Column {
-                        Text(
-                            text = "KOPNUSPOS • KONFIGURASI",
-                            style = MaterialTheme.typography.labelSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.2.sp,
-                                fontSize = 10.sp,
-                            ),
-                            color = BrandOrangeGlow,
-                        )
-                        Text(
-                            text = stringResource(R.string.settings_title),
-                            style = MaterialTheme.typography.headlineSmall.copy(
-                                fontWeight = FontWeight.Bold,
-                            ),
-                            color = Color.White,
-                        )
-                    }
-                }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(3.dp)
                         .background(
-                            Brush.horizontalGradient(
-                                colors = listOf(BrandOrangeAccent, BrandOrangeGlow),
+                            Brush.verticalGradient(
+                                colors = listOf(BrandHeroTop, BrandHeroBottom),
                             ),
                         ),
-                )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .windowInsetsPadding(WindowInsets.statusBars)
+                            .padding(horizontal = 8.dp, vertical = 10.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                    ) {
+                        IconButton(
+                            onClick = onBack,
+                            modifier = Modifier.testTag("settings_back_button"),
+                        ) {
+                            Icon(
+                                imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                                contentDescription = stringResource(R.string.action_back),
+                                tint = Color.White,
+                            )
+                        }
+                        Column {
+                            Text(
+                                text = "KOPNUSPOS • KONFIGURASI",
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                    letterSpacing = 1.2.sp,
+                                    fontSize = 10.sp,
+                                ),
+                                color = BrandOrangeGlow,
+                            )
+                            Text(
+                                text = stringResource(R.string.settings_title),
+                                style = MaterialTheme.typography.headlineSmall.copy(
+                                    fontWeight = FontWeight.Bold,
+                                ),
+                                color = Color.White,
+                            )
+                        }
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(3.dp)
+                            .background(
+                                Brush.horizontalGradient(
+                                    colors = listOf(BrandOrangeAccent, BrandOrangeGlow),
+                                ),
+                            ),
+                    )
+                }
             }
 
             Column(

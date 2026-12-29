@@ -48,7 +48,7 @@ enum class AppTab(val label: String) {
     CALCULATOR("Simulasi"),
     REPORT("Laporan"),
     FORM("Formulir"),
-    CAM("Kamera"),
+    TOOLS("Alat"),
     SETTINGS("Setelan")
 }
 

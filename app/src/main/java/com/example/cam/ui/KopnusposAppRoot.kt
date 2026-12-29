@@ -163,14 +163,14 @@ fun KopnusposAppRoot(
         }
     }
 
-    // Back from secondary tabs returns to Camera; back from Camera exits back to main app
-    if (uiState.selectedTab != AppTab.CAMERA && uiState.selectedPhoto == null) {
-        BackHandler {
-            viewModel.selectTab(AppTab.CAMERA)
-        }
-    } else if (uiState.selectedTab == AppTab.CAMERA && uiState.selectedPhoto == null && onExitCam != null) {
+    // Back returns directly to main menu when no photo detail is open
+    if (uiState.selectedPhoto == null && onExitCam != null) {
         BackHandler {
             onExitCam()
+        }
+    } else if (uiState.selectedTab != AppTab.CAMERA && uiState.selectedPhoto == null) {
+        BackHandler {
+            viewModel.selectTab(AppTab.CAMERA)
         }
     }
 
@@ -335,6 +335,7 @@ fun KopnusposAppRoot(
                                 onOpenCamera = { viewModel.selectTab(AppTab.CAMERA) },
                                 onOpenExportSheet = { viewModel.setExportSheetVisible(true) },
                                 onSyncAddresses = viewModel::triggerPendingAddressSync,
+                                onExitCam = onExitCam,
                             )
                             AppTab.PROFILE -> ProfileScreen(
                                 uiState = uiState,
@@ -348,6 +349,7 @@ fun KopnusposAppRoot(
                                 onOpenBeautySheet = { viewModel.setBeautySheetVisible(true) },
                                 onOpenStampSheet = { viewModel.setStampSheetVisible(true) },
                                 onOpenSecuritySheet = { viewModel.setSecuritySheetVisible(true) },
+                                onExitCam = onExitCam,
                             )
                         }
                     }

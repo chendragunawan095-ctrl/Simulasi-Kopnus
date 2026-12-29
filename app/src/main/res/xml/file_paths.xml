@@ -15,4 +15,13 @@
     <cache-path
         name="apk_updates"
         path="updates/" />
+    <files-path
+        name="scanned_pdfs"
+        path="scans/" />
+    <cache-path
+        name="shared_cache"
+        path="exports/" />
+    <cache-path
+        name="draft_cache"
+        path="draft_pages/" />
 </paths>

@@ -27,6 +27,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.Close
@@ -89,6 +90,7 @@ fun GalleryScreen(
     onOpenCamera: () -> Unit,
     onOpenExportSheet: () -> Unit,
     onSyncAddresses: () -> Unit,
+    onExitCam: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     val photos = uiState.filteredPhotos
@@ -100,6 +102,44 @@ fun GalleryScreen(
             .background(DeepObsidian)
             .statusBarsPadding(),
     ) {
+        if (onExitCam != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 18.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Surface(
+                    onClick = onExitCam,
+                    shape = RoundedCornerShape(50),
+                    color = PosOrange,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("cam_gallery_exit_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali ke Menu Utama",
+                            tint = PureIvory,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Kembali ke Menu Utama",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PureIvory,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
         // Header
         Row(
             modifier = Modifier

@@ -1,4 +1,4 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menambahkan fitur KopnusCam terintegrasi langsung (tab Kamera) dengan kamera stamp lokasi, filter wajah, anti-fake GPS, galeri foto, dan ekspor laporan.
-- Sinkronisasi data AO 3 arah otomatis (Setelan Utama, Simulasi, Formulir, dan KopnusCam) dengan jabatan default ACCOUNT OFFICER.
-- Menggabungkan menu Riwayat ke dalam tab Laporan melalui tombol pilihan Laporan PDF / Riwayat agar navigasi bawah tetap rapi.
+- Menambahkan fitur Kopnus Scan terintegrasi (pindai KTP/KK/SK/Karip otomatis, gabung kartu 2 sisi A4, kompres PDF, edit halaman, dan kirim langsung ke WA Admin).
+- Menyatukan KopnusCam dan Kopnus Scan di tab Alat agar navigasi bawah tetap rapi dengan 5 menu.
+- Sinkronisasi data AO 3 arah otomatis tetap aktif dengan jabatan default ACCOUNT OFFICER.

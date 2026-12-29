@@ -20,6 +20,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
 import androidx.compose.material.icons.rounded.Business
@@ -92,6 +93,7 @@ fun ProfileScreen(
     onOpenBeautySheet: () -> Unit,
     onOpenStampSheet: () -> Unit,
     onOpenSecuritySheet: () -> Unit,
+    onExitCam: (() -> Unit)? = null,
     modifier: Modifier = Modifier,
 ) {
     var name by remember { mutableStateOf(uiState.profile.name) }
@@ -132,6 +134,37 @@ fun ProfileScreen(
                 .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalArrangement = Arrangement.spacedBy(16.dp),
         ) {
+            if (onExitCam != null) {
+                Surface(
+                    onClick = onExitCam,
+                    shape = RoundedCornerShape(50),
+                    color = PosOrange,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("cam_profile_exit_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali ke Menu Utama",
+                            tint = PureIvory,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Kembali ke Menu Utama",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PureIvory,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
             // Header
             Row(
                 verticalAlignment = Alignment.CenterVertically,

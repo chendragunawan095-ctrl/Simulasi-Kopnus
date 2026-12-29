@@ -427,11 +427,51 @@ fun CameraScreen(
             .fillMaxSize()
             .background(DeepObsidian),
     ) {
+        if (onExitCam != null) {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .statusBarsPadding()
+                    .padding(horizontal = 12.dp, vertical = 6.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.Start,
+            ) {
+                Surface(
+                    onClick = onExitCam,
+                    shape = RoundedCornerShape(50),
+                    color = PosOrange,
+                    shadowElevation = 4.dp,
+                    modifier = Modifier
+                        .height(48.dp)
+                        .testTag("cam_exit_button"),
+                ) {
+                    Row(
+                        modifier = Modifier.padding(horizontal = 16.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                            contentDescription = "Kembali ke Menu Utama",
+                            tint = PureIvory,
+                            modifier = Modifier.size(20.dp),
+                        )
+                        Text(
+                            text = "Kembali ke Menu Utama",
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Bold,
+                            color = PureIvory,
+                            maxLines = 1,
+                        )
+                    }
+                }
+            }
+        }
         // Top HUD bar
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .statusBarsPadding()
+                .let { if (onExitCam == null) it.statusBarsPadding() else it }
                 .padding(horizontal = 8.dp, vertical = 2.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween,
@@ -440,18 +480,6 @@ fun CameraScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(2.dp),
             ) {
-                if (onExitCam != null) {
-                    IconButton(
-                        onClick = onExitCam,
-                        modifier = Modifier.testTag("cam_exit_button"),
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
-                            contentDescription = "Kembali ke menu utama",
-                            tint = PureIvory,
-                        )
-                    }
-                }
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.spacedBy(8.dp),

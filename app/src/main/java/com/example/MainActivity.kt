@@ -35,15 +35,15 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Assignment
 import androidx.compose.material.icons.outlined.Calculate
-import androidx.compose.material.icons.outlined.CameraAlt
 import androidx.compose.material.icons.outlined.Description
+import androidx.compose.material.icons.outlined.GridView
 import androidx.compose.material.icons.outlined.History
 import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.Assignment
 import androidx.compose.material.icons.rounded.Calculate
-import androidx.compose.material.icons.rounded.CameraAlt
 import androidx.compose.material.icons.rounded.DarkMode
 import androidx.compose.material.icons.rounded.Description
+import androidx.compose.material.icons.rounded.GridView
 import androidx.compose.material.icons.rounded.History
 import androidx.compose.material.icons.rounded.LightMode
 import androidx.compose.material.icons.rounded.Settings
@@ -88,6 +88,8 @@ import com.example.data.LoanRepository
 import com.example.data.PreferencesRepository
 import com.example.cam.ui.KopnusCamHostScreen
 import com.example.cam.ui.rememberKopnusCamViewModel
+import com.example.scan.ui.KopnusScanHostScreen
+import com.example.scan.ui.rememberKopnusScanViewModel
 import com.example.form.ui.FormHostScreen
 import com.example.form.ui.FormSubScreen
 import com.example.form.ui.rememberKopnusFormViewModel
@@ -112,6 +114,7 @@ import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.ReportScreen
 import com.example.ui.screens.SettingsScreen
+import com.example.ui.screens.ToolsHubScreen
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
@@ -170,12 +173,16 @@ private fun KopnusposApp(
     val coroutineScope = rememberCoroutineScope()
     val formVm = rememberKopnusFormViewModel()
     val camVm = rememberKopnusCamViewModel()
+    val scanVm = rememberKopnusScanViewModel()
+    val camUiState by camVm.uiState.collectAsStateWithLifecycle()
+    val scanLibraryState by scanVm.libraryState.collectAsStateWithLifecycle()
     val formAppsState by formVm.appsState.collectAsStateWithLifecycle()
     val formBranchDefaults by formVm.branchDefaults.collectAsStateWithLifecycle()
     val savedForms = (formAppsState as? com.example.form.ui.AppsUiState.Success)?.items.orEmpty()
     val savedFormCount = savedForms.size
     var formSubScreen by remember { mutableStateOf(FormSubScreen.HOME) }
     var showHistoryInReport by remember { mutableStateOf(false) }
+    var activeTool by remember { mutableStateOf(ActiveTool.NONE) }
     var updateState by remember { mutableStateOf<AppUpdateUiState>(AppUpdateUiState.Idle) }
     var updateDownloadJob by remember { mutableStateOf<Job?>(null) }
     var pendingInstallFile by remember { mutableStateOf<File?>(null) }
@@ -371,11 +378,11 @@ private fun KopnusposApp(
         return
     }
 
-    // Full-screen KopnusCam module handles its own nested navigation, back button, and system insets
-    if (uiState.activeTab == AppTab.CAM) {
+    // Full-screen KopnusCam & KopnusScan modules handle their own nested navigation, back button, and system insets
+    if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.CAM) {
         KopnusCamHostScreen(
             viewModel = camVm,
-            onExitCam = { viewModel.selectTab(AppTab.CALCULATOR) },
+            onExitCam = { activeTool = ActiveTool.NONE },
             onProfileSaved = { profile ->
                 viewModel.syncAoFromCam(
                     name = profile.name,
@@ -389,6 +396,13 @@ private fun KopnusposApp(
                     branch = profile.branch.takeIf { it.isNotBlank() }
                 )
             }
+        )
+        return
+    }
+    if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.SCAN) {
+        KopnusScanHostScreen(
+            viewModel = scanVm,
+            onExitScan = { activeTool = ActiveTool.NONE }
         )
         return
     }
@@ -649,7 +663,14 @@ private fun KopnusposApp(
                                 )
                             }
                         )
-                        AppTab.CAM -> Unit // Handled full-screen above
+                        AppTab.TOOLS -> ToolsHubScreen(
+                            aoProfile = aoProfile,
+                            camPhotoCount = camUiState.photos.size,
+                            scanDocumentCount = scanLibraryState.allDocumentsCount,
+                            onOpenKopnusCam = { activeTool = ActiveTool.CAM },
+                            onOpenKopnusScan = { activeTool = ActiveTool.SCAN },
+                            onOpenSettings = { viewModel.selectTab(AppTab.SETTINGS) }
+                        )
                         AppTab.SETTINGS -> SettingsScreen(
                             aoProfile = aoProfile,
                             accountInfo = accountInfo,
@@ -860,7 +881,7 @@ private fun KopnusposTopBar(
                             AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
                             AppTab.REPORT -> "Pusat Laporan & Riwayat AO"
                             AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
-                            AppTab.CAM -> "KopnusCam"
+                            AppTab.TOOLS -> "KopnusCam & Kopnus Scan"
                             AppTab.SETTINGS -> "Profil AO & Setelan"
                         },
                         style = MaterialTheme.typography.labelLarge,
@@ -919,9 +940,11 @@ private fun tabIcon(tab: AppTab, selected: Boolean) = when (tab) {
     AppTab.CALCULATOR -> if (selected) Icons.Rounded.Calculate else Icons.Outlined.Calculate
     AppTab.REPORT -> if (selected) Icons.Rounded.Description else Icons.Outlined.Description
     AppTab.FORM -> if (selected) Icons.Rounded.Assignment else Icons.Outlined.Assignment
-    AppTab.CAM -> if (selected) Icons.Rounded.CameraAlt else Icons.Outlined.CameraAlt
+    AppTab.TOOLS -> if (selected) Icons.Rounded.GridView else Icons.Outlined.GridView
     AppTab.SETTINGS -> if (selected) Icons.Rounded.Settings else Icons.Outlined.Settings
 }
+
+private enum class ActiveTool { NONE, CAM, SCAN }
 
 @Composable
 private fun TamperedBuildScreen(onExitApp: () -> Unit) {

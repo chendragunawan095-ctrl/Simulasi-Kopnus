@@ -24,13 +24,19 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.size
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.NavigationBarItemDefaults
 import androidx.compose.material3.NavigationRailItemDefaults
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.unit.sp
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.Logout
 import androidx.compose.material.icons.outlined.Assignment
@@ -108,15 +114,21 @@ import com.example.domain.AppUpdateInstaller
 import com.example.domain.UpdateCheckResult
 import com.example.ui.AppTab
 import com.example.ui.AppViewModel
+import com.example.ui.AuthTransitionEvent
 import com.example.ui.screens.AppUpdateUiState
 import com.example.ui.components.AuthGateScreen
+import com.example.ui.components.AuthTransitionOverlay
 import com.example.ui.components.ConfirmActionDialog
+import com.example.ui.components.CurvedHeaderBottomWave
+import com.example.ui.components.HeaderWaveSubtitleFlourish
 import com.example.ui.components.InsuranceMasterDialog
 import com.example.ui.components.KtpCameraScreen
 import com.example.ui.components.KtpReviewDialog
 import com.example.ui.components.SimulationAlertDialog
 import com.example.ui.components.SimulationPdfPreviewDialog
 import com.example.ui.components.TenorComparisonDialog
+import com.example.ui.theme.KopOrangeDeep
+import com.example.ui.theme.KopOrangeBright
 import com.example.ui.screens.CalculatorScreen
 import com.example.ui.screens.HistoryScreen
 import com.example.ui.screens.ReportScreen
@@ -129,6 +141,10 @@ import com.example.ui.theme.KopNavyRoyal
 import com.example.ui.theme.KopOrange
 import com.example.ui.theme.KopOrangeGlow
 import com.example.ui.theme.KopnusposTheme
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
+import com.example.ui.components.batikWatermark
+import com.example.ui.components.drawBatikWatermark
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -144,9 +160,15 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: AppViewModel = viewModel(factory = factory)
             val darkMode by viewModel.darkMode.collectAsStateWithLifecycle()
+            val themeStyle by viewModel.themeStyle.collectAsStateWithLifecycle()
+            val batikMotif by viewModel.batikMotif.collectAsStateWithLifecycle()
             val isTampered = remember { AppIntegrityGuard.isReleaseEnvironmentTampered(applicationContext) }
 
-            KopnusposTheme(darkTheme = darkMode) {
+            KopnusposTheme(
+                darkTheme = darkMode,
+                themeStyle = themeStyle,
+                batikMotif = batikMotif
+            ) {
                 if (isTampered) {
                     TamperedBuildScreen(onExitApp = { finish() })
                 } else {
@@ -318,9 +340,15 @@ private fun KopnusposApp(
         }
     }
 
+    var activeAuthTransition by remember { mutableStateOf<AuthTransitionEvent?>(null) }
+
     LaunchedEffect(viewModel, welcomeSpeaker) {
-        viewModel.welcomeSpeech.collect { username ->
-            welcomeSpeaker.speakWelcome(username)
+        viewModel.authTransitionEvent.collect { event ->
+            activeAuthTransition = event
+            when (event) {
+                is AuthTransitionEvent.LoginSuccess -> welcomeSpeaker.speakWelcome(event.username)
+                is AuthTransitionEvent.LogoutSuccess -> welcomeSpeaker.speakFarewell()
+            }
         }
     }
 
@@ -390,6 +418,7 @@ private fun KopnusposApp(
         }
     }
 
+    Box(modifier = Modifier.fillMaxSize()) {
     // Show local AO Auth Gate when locked (either account exists or user tapped Log Out / "Atur Kunci")
     if (!uiState.isUnlocked) {
         BackHandler {
@@ -420,11 +449,7 @@ private fun KopnusposApp(
                 onDismiss = { viewModel.setExitConfirmVisible(false) }
             )
         }
-        return
-    }
-
-    // Full-screen KopnusCam & KopnusScan modules handle their own nested navigation, back button, and system insets
-    if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.CAM) {
+    } else if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.CAM) {
         KopnusCamHostScreen(
             viewModel = camVm,
             onExitCam = { activeTool = ActiveTool.NONE },
@@ -447,9 +472,7 @@ private fun KopnusposApp(
                 viewModel.selectTab(AppTab.SETTINGS)
             }
         )
-        return
-    }
-    if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.SCAN) {
+    } else if (uiState.activeTab == AppTab.TOOLS && activeTool == ActiveTool.SCAN) {
         KopnusScanHostScreen(
             viewModel = scanVm,
             onExitScan = { activeTool = ActiveTool.NONE },
@@ -459,8 +482,7 @@ private fun KopnusposApp(
                 viewModel.selectTab(AppTab.SETTINGS)
             }
         )
-        return
-    }
+    } else {
 
     // Intercept ALL back presses inside the app so users never exit accidentally
     BackHandler(enabled = true) {
@@ -494,56 +516,30 @@ private fun KopnusposApp(
             },
             bottomBar = {
                 if (!useRail && !inFormSubpage && !inSettingsSubpage) {
-                    Column(modifier = Modifier.fillMaxWidth()) {
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            thickness = 1.dp
-                        )
-                        NavigationBar(
-                            containerColor = MaterialTheme.colorScheme.surface,
-                            tonalElevation = 0.dp
-                        ) {
-                            AppTab.entries.forEach { tab ->
-                                val selected = tab == uiState.activeTab
-                                NavigationBarItem(
-                                    selected = selected,
-                                    onClick = {
-                                        if (tab == AppTab.SETTINGS) {
-                                            settingsSection = SettingsSection.HUB
-                                        }
-                                        viewModel.selectTab(tab)
-                                    },
-                                    icon = {
-                                        Icon(
-                                            imageVector = tabIcon(tab, selected),
-                                            contentDescription = tab.label
-                                        )
-                                    },
-                                    label = {
-                                        Text(
-                                            text = tab.label,
-                                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    colors = NavigationBarItemDefaults.colors(
-                                        selectedIconColor = MaterialTheme.colorScheme.secondary,
-                                        selectedTextColor = if (darkMode) MaterialTheme.colorScheme.secondary else KopNavy,
-                                        indicatorColor = MaterialTheme.colorScheme.secondaryContainer,
-                                        unselectedIconColor = MaterialTheme.colorScheme.onSurfaceVariant,
-                                        unselectedTextColor = MaterialTheme.colorScheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.testTag("nav_tab_${tab.name.lowercase()}")
-                                )
+                    CurvedBottomNavigationBar(
+                        activeTab = uiState.activeTab,
+                        darkMode = darkMode,
+                        onSelectTab = { tab ->
+                            if (tab == AppTab.SETTINGS) {
+                                settingsSection = SettingsSection.HUB
                             }
+                            viewModel.selectTab(tab)
                         }
-                    }
+                    )
                 }
             }
         ) { innerPadding ->
+            val palette = LocalAppPalette.current
+            val themeConfig = LocalAppThemeConfig.current
             Row(
                 modifier = Modifier
                     .fillMaxSize()
+                    .batikWatermark(
+                        motif = themeConfig.batikMotif,
+                        color = palette.batikColor,
+                        alpha = if (darkMode) 0.042f else 0.032f,
+                        tileSizeDp = 62f
+                    )
                     .padding(innerPadding)
             ) {
                 if (useRail && !inFormSubpage && !inSettingsSubpage) {
@@ -617,41 +613,34 @@ private fun KopnusposApp(
                             Surface(
                                 color = MaterialTheme.colorScheme.surface,
                                 shadowElevation = 1.dp,
+                                shape = RoundedCornerShape(bottomStart = 20.dp, bottomEnd = 20.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                SingleChoiceSegmentedButtonRow(
+                                Row(
                                     modifier = Modifier
                                         .fillMaxWidth()
                                         .padding(horizontal = 16.dp, vertical = 10.dp)
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f))
+                                        .padding(4.dp),
+                                    horizontalArrangement = Arrangement.spacedBy(4.dp)
                                 ) {
-                                    SegmentedButton(
+                                    ReportSegmentPill(
+                                        label = "Laporan PDF",
+                                        icon = Icons.Rounded.Description,
                                         selected = !showHistoryInReport,
                                         onClick = { showHistoryInReport = false },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.Description,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("report_segment_reports")
-                                    ) {
-                                        Text("Laporan PDF", maxLines = 1)
-                                    }
-                                    SegmentedButton(
+                                        testTag = "report_segment_reports",
+                                        modifier = Modifier.weight(1f)
+                                    )
+                                    ReportSegmentPill(
+                                        label = "Riwayat",
+                                        icon = Icons.Rounded.History,
                                         selected = showHistoryInReport,
                                         onClick = { showHistoryInReport = true },
-                                        shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-                                        icon = {
-                                            Icon(
-                                                imageVector = Icons.Rounded.History,
-                                                contentDescription = null
-                                            )
-                                        },
-                                        modifier = Modifier.testTag("report_segment_history")
-                                    ) {
-                                        Text("Riwayat", maxLines = 1)
-                                    }
+                                        testTag = "report_segment_history",
+                                        modifier = Modifier.weight(1f)
+                                    )
                                 }
                             }
                             if (!showHistoryInReport) {
@@ -795,6 +784,8 @@ private fun KopnusposApp(
                             onResetFormulaConfig = viewModel::resetFormulaConfig,
                             onOpenInsuranceMaster = { viewModel.setInsuranceMasterVisible(true) },
                             onToggleDarkMode = viewModel::toggleDarkMode,
+                            onSelectThemeStyle = viewModel::selectThemeStyle,
+                            onSelectBatikMotif = viewModel::selectBatikMotif,
                             onLockOrSetupAuth = viewModel::lockApp,
                             onExportFullBackupToUri = { uri ->
                                 viewModel.exportFullBackupToUri(context, uri, formVm.getCurrentApplications())
@@ -982,6 +973,13 @@ private fun KopnusposApp(
             onDismiss = viewModel::dismissSimulationPdfPreview
         )
     }
+    } // end unlocked app else-branch
+
+    AuthTransitionOverlay(
+        event = activeAuthTransition,
+        onFinished = { activeAuthTransition = null }
+    )
+    } // end root Box
 }
 
 @Composable
@@ -991,23 +989,30 @@ private fun KopnusposTopBar(
     onToggleTheme: () -> Unit,
     onLogoutClick: () -> Unit
 ) {
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
     Box(
         modifier = Modifier
             .fillMaxWidth()
             .background(
                 Brush.linearGradient(
-                    colors = listOf(KopNavyDark, KopNavy, KopNavyRoyal)
+                    colors = listOf(palette.heroDark, palette.heroMid, palette.heroLight)
                 )
             )
             .drawBehind {
-                // Subtle executive banking geometric sheen arcs
+                drawBatikWatermark(
+                    motif = themeConfig.batikMotif,
+                    color = palette.batikHeaderColor,
+                    alpha = 0.08f,
+                    tileSizeDp = 42f
+                )
                 drawCircle(
                     color = Color.White.copy(alpha = 0.045f),
                     radius = size.height * 1.45f,
                     center = Offset(size.width * 0.92f, -size.height * 0.2f)
                 )
                 drawCircle(
-                    color = KopOrange.copy(alpha = 0.08f),
+                    color = palette.accent.copy(alpha = 0.11f),
                     radius = size.height * 0.9f,
                     center = Offset(size.width * 0.98f, size.height * 0.95f)
                 )
@@ -1040,18 +1045,26 @@ private fun KopnusposTopBar(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
-                    Text(
-                        text = when (activeTab) {
-                            AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
-                            AppTab.REPORT -> "Pusat Laporan & Riwayat AO"
-                            AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
-                            AppTab.TOOLS -> "KopnusCam & Kopnus Scan"
-                            AppTab.SETTINGS -> "Profil AO & Setelan"
-                        },
-                        style = MaterialTheme.typography.labelLarge,
-                        fontWeight = FontWeight.Medium,
-                        color = Color.White.copy(alpha = 0.88f)
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Text(
+                            text = when (activeTab) {
+                                AppTab.CALCULATOR -> "Simulasi Pinjaman Pensiunan"
+                                AppTab.REPORT -> "Pusat Laporan & Riwayat AO"
+                                AppTab.FORM -> "Formulir Pengajuan (14 PDF)"
+                                AppTab.TOOLS -> "KopnusCam & Kopnus Scan"
+                                AppTab.SETTINGS -> "Profil AO & Setelan"
+                            },
+                            style = MaterialTheme.typography.labelLarge,
+                            fontWeight = FontWeight.Medium,
+                            color = Color.White.copy(alpha = 0.90f)
+                        )
+                        if (activeTab == AppTab.SETTINGS) {
+                            HeaderWaveSubtitleFlourish()
+                        }
+                    }
                 }
                 Spacer(Modifier.width(8.dp))
                 Row(
@@ -1062,7 +1075,7 @@ private fun KopnusposTopBar(
                         onClick = onToggleTheme,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(Color.White.copy(alpha = 0.16f))
                             .testTag("top_bar_theme_button")
                     ) {
                         Icon(
@@ -1075,7 +1088,7 @@ private fun KopnusposTopBar(
                         onClick = onLogoutClick,
                         modifier = Modifier
                             .clip(CircleShape)
-                            .background(Color.White.copy(alpha = 0.14f))
+                            .background(Color.White.copy(alpha = 0.16f))
                             .testTag("top_bar_logout_button")
                     ) {
                         Icon(
@@ -1086,16 +1099,161 @@ private fun KopnusposTopBar(
                     }
                 }
             }
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(3.dp)
-                    .background(
-                        Brush.horizontalGradient(
-                            colors = listOf(KopOrange, KopOrangeGlow, KopOrange)
-                        )
-                    )
+            CurvedHeaderBottomWave(
+                surfaceColor = MaterialTheme.colorScheme.background,
+                accentDeep = palette.accentDeep,
+                accent = palette.accent,
+                accentBright = palette.accentBright,
+                accentGlow = palette.accentGlow,
+                modifier = Modifier.fillMaxWidth()
             )
+        }
+    }
+}
+
+@Composable
+private fun ReportSegmentPill(
+    label: String,
+    icon: androidx.compose.ui.graphics.vector.ImageVector,
+    selected: Boolean,
+    onClick: () -> Unit,
+    testTag: String,
+    modifier: Modifier = Modifier
+) {
+    val palette = LocalAppPalette.current
+    Surface(
+        onClick = onClick,
+        shape = RoundedCornerShape(999.dp),
+        color = Color.Transparent,
+        shadowElevation = if (selected) 3.dp else 0.dp,
+        modifier = modifier
+            .height(48.dp)
+            .testTag(testTag)
+    ) {
+        Box(
+            contentAlignment = Alignment.Center,
+            modifier = Modifier
+                .fillMaxSize()
+                .then(
+                    if (selected) {
+                        Modifier.background(
+                            Brush.horizontalGradient(
+                                listOf(palette.accentDeep, palette.accent, palette.accentBright)
+                            )
+                        )
+                    } else {
+                        Modifier
+                    }
+                )
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                modifier = Modifier.padding(horizontal = 12.dp)
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    modifier = Modifier.size(18.dp)
+                )
+                Text(
+                    text = label,
+                    style = MaterialTheme.typography.labelLarge,
+                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                    color = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CurvedBottomNavigationBar(
+    activeTab: AppTab,
+    darkMode: Boolean,
+    onSelectTab: (AppTab) -> Unit
+) {
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
+    Surface(
+        color = MaterialTheme.colorScheme.surface,
+        shadowElevation = 10.dp,
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .batikWatermark(
+                    motif = themeConfig.batikMotif,
+                    color = palette.batikColor,
+                    alpha = if (darkMode) 0.032f else 0.022f,
+                    tileSizeDp = 42f
+                )
+                .navigationBarsPadding()
+                .padding(horizontal = 6.dp, vertical = 8.dp),
+            horizontalArrangement = Arrangement.SpaceEvenly,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            AppTab.entries.forEach { tab ->
+                val selected = tab == activeTab
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(3.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .clip(RoundedCornerShape(16.dp))
+                        .clickable { onSelectTab(tab) }
+                        .padding(vertical = 4.dp)
+                        .testTag("nav_tab_${tab.name.lowercase()}")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .height(34.dp)
+                            .width(if (selected) 58.dp else 44.dp)
+                            .then(
+                                if (selected) {
+                                    Modifier
+                                        .shadow(
+                                            elevation = 6.dp,
+                                            shape = RoundedCornerShape(999.dp),
+                                            ambientColor = palette.accent.copy(alpha = 0.45f),
+                                            spotColor = palette.accent.copy(alpha = 0.55f)
+                                        )
+                                        .clip(RoundedCornerShape(999.dp))
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(palette.accentDeep, palette.accent, palette.accentBright)
+                                            )
+                                        )
+                                } else {
+                                    Modifier
+                                }
+                            )
+                    ) {
+                        Icon(
+                            imageVector = tabIcon(tab, selected),
+                            contentDescription = tab.label,
+                            tint = if (selected) Color.White else MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                    Text(
+                        text = tab.label,
+                        fontSize = 11.sp,
+                        fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                        color = when {
+                            selected && darkMode -> palette.accentGlow
+                            selected -> palette.heroMid
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

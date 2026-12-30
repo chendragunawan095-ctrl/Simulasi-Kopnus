@@ -21,7 +21,11 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Person
 import androidx.compose.material.icons.rounded.PowerSettingsNew
 import androidx.compose.material.icons.rounded.Visibility
 import androidx.compose.material.icons.rounded.VisibilityOff
@@ -32,6 +36,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -42,6 +47,8 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
@@ -56,8 +63,12 @@ import com.example.R
 import com.example.domain.LocalAccountInfo
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.KopNavy
-import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopOrange
+import com.example.ui.theme.KopOrangeBright
+import com.example.ui.theme.KopOrangeDeep
+import com.example.ui.theme.KopOrangeGlow
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 
 private enum class AuthMode { LOGIN, REGISTER, RECOVER }
 
@@ -85,14 +96,13 @@ fun AuthGateScreen(
     var recCodeInput by remember { mutableStateOf("") }
     var showPassword by remember { mutableStateOf(false) }
 
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
+
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    colors = listOf(KopNavyDark, KopNavy, Color(0xFF173A6D))
-                )
-            )
+            .authWaveBackdrop(palette = palette, batikMotif = themeConfig.batikMotif)
             .statusBarsPadding()
             .navigationBarsPadding(),
         contentAlignment = Alignment.Center
@@ -102,203 +112,305 @@ fun AuthGateScreen(
                 .widthIn(max = 440.dp)
                 .fillMaxWidth()
                 .verticalScroll(rememberScrollState())
-                .padding(20.dp),
+                .padding(horizontal = 22.dp, vertical = 20.dp),
             horizontalAlignment = Alignment.CenterHorizontally
         ) {
             Surface(
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(28.dp),
                 color = MaterialTheme.colorScheme.surface,
-                shadowElevation = 12.dp,
+                shadowElevation = 18.dp,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(
-                    modifier = Modifier.padding(24.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .batikWatermark(
+                            motif = themeConfig.batikMotif,
+                            color = palette.batikColor,
+                            alpha = if (palette.isDark) 0.04f else 0.03f,
+                            tileSizeDp = 50f
+                        )
                 ) {
-                    Box(
+                    // Flowing layered curved wave ribbon pinned across the top of the card
+                    AuthCardTopWaveRibbon(
+                        accentDeep = palette.accentDeep,
+                        accent = palette.accent,
+                        accentBright = palette.accentBright,
+                        accentGlow = palette.accentGlow,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
-                            .background(KopOrange, RoundedCornerShape(2.dp))
-                    )
-                    Image(
-                        painter = painterResource(id = R.drawable.logo_kopnuspos),
-                        contentDescription = "Logo Kopnuspos",
-                        contentScale = ContentScale.Fit,
-                        modifier = Modifier
-                            .fillMaxWidth(0.75f)
-                            .height(38.dp)
+                            .height(84.dp)
+                            .align(Alignment.TopCenter)
                     )
 
-                    if (recoveryCode != null) {
-                        Text(
-                            text = "Kartu Pemulihan Akun",
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary
+                    Column(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(start = 24.dp, end = 24.dp, top = 56.dp, bottom = 24.dp),
+                        verticalArrangement = Arrangement.spacedBy(13.dp)
+                    ) {
+                        Image(
+                            painter = painterResource(id = R.drawable.logo_kopnuspos),
+                            contentDescription = "Logo Kopnuspos",
+                            contentScale = ContentScale.Fit,
+                            modifier = Modifier
+                                .fillMaxWidth(0.76f)
+                                .height(40.dp)
                         )
-                        Text(
-                            text = "Simpan kode pemulihan ini di tempat aman. Kode hanya ditampilkan sekali untuk mengatur ulang password.",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-                        Surface(
-                            color = KopNavy,
-                            shape = RoundedCornerShape(14.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Column(
-                                modifier = Modifier.padding(16.dp),
-                                verticalArrangement = Arrangement.spacedBy(6.dp)
+
+                        if (recoveryCode != null) {
+                            Text(
+                                text = "Kartu Pemulihan Akun",
+                                style = MaterialTheme.typography.headlineSmall,
+                                fontWeight = FontWeight.Bold,
+                                color = MaterialTheme.colorScheme.primary
+                            )
+                            Text(
+                                text = "Simpan kode pemulihan ini di tempat aman. Kode hanya ditampilkan sekali untuk mengatur ulang password.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Surface(
+                                color = KopNavy,
+                                shape = RoundedCornerShape(16.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(
+                                    modifier = Modifier.padding(16.dp),
+                                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = "Username: $recoveryUser",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        color = Color.White
+                                    )
+                                    Text(
+                                        text = "${recoveryCode.take(16)}\n${recoveryCode.drop(16)}",
+                                        style = MaterialTheme.typography.titleMedium.copy(
+                                            fontFamily = JetBrainsMono,
+                                            color = KopOrangeGlow
+                                        )
+                                    )
+                                }
+                            }
+                            Button(
+                                onClick = { onSaveRecoveryCard(recoveryUser, recoveryCode) },
+                                colors = ButtonDefaults.buttonColors(containerColor = KopOrange),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(50.dp)
+                                    .testTag("save_recovery_card_button")
+                            ) {
+                                Text("Simpan Foto Kartu ke Galeri", fontWeight = FontWeight.Bold)
+                            }
+                            OutlinedButton(
+                                onClick = onDismissRecoveryCard,
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("finish_recovery_button")
+                            ) {
+                                Text("Lanjut ke Aplikasi", fontWeight = FontWeight.SemiBold)
+                            }
+                        } else {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
                                 Text(
-                                    text = "Username: $recoveryUser",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    color = Color.White
+                                    text = when (mode) {
+                                        AuthMode.LOGIN -> "Login AO"
+                                        AuthMode.REGISTER -> "Daftar Akun AO"
+                                        AuthMode.RECOVER -> "Lupa Password"
+                                    },
+                                    style = MaterialTheme.typography.headlineSmall,
+                                    fontWeight = FontWeight.ExtraBold,
+                                    color = MaterialTheme.colorScheme.primary
                                 )
-                                Text(
-                                    text = "${recoveryCode.take(16)}\n${recoveryCode.drop(16)}",
-                                    style = MaterialTheme.typography.titleMedium.copy(
-                                        fontFamily = JetBrainsMono,
-                                        color = Color(0xFFFFD8B8)
-                                    )
-                                )
-                            }
-                        }
-                        Button(
-                            onClick = { onSaveRecoveryCard(recoveryUser, recoveryCode) },
-                            colors = ButtonDefaults.buttonColors(containerColor = KopOrange),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("save_recovery_card_button")
-                        ) {
-                            Text("Simpan Foto Kartu ke Galeri")
-                        }
-                        OutlinedButton(
-                            onClick = onDismissRecoveryCard,
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("finish_recovery_button")
-                        ) {
-                            Text("Lanjut ke Aplikasi")
-                        }
-                    } else {
-                        Text(
-                            text = when (mode) {
-                                AuthMode.LOGIN -> "Login AO"
-                                AuthMode.REGISTER -> "Daftar Akun AO"
-                                AuthMode.RECOVER -> "Lupa Password"
-                            },
-                            style = MaterialTheme.typography.headlineSmall,
-                            color = MaterialTheme.colorScheme.primary
-                        )
-                        Text(
-                            text = when (mode) {
-                                AuthMode.LOGIN -> "Masukkan username dan password akun lokal perangkat."
-                                AuthMode.REGISTER -> "Buat akun lokal untuk mengunci aplikasi & melindungi data nasabah."
-                                AuthMode.RECOVER -> "Masukkan kode pemulihan dari kartu pemulihan Anda."
-                            },
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant
-                        )
-
-                        OutlinedTextField(
-                            value = username,
-                            onValueChange = { username = it; onClearError() },
-                            label = { Text("Username") },
-                            singleLine = true,
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_username_input")
-                        )
-
-                        if (mode == AuthMode.RECOVER) {
-                            OutlinedTextField(
-                                value = recCodeInput,
-                                onValueChange = { recCodeInput = it; onClearError() },
-                                label = { Text("Kode Pemulihan (32 karakter)") },
-                                leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
-                                singleLine = true,
-                                textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_recovery_code_input")
-                            )
-                        }
-
-                        OutlinedTextField(
-                            value = password,
-                            onValueChange = { password = it; onClearError() },
-                            label = { Text(if (mode == AuthMode.RECOVER) "Password Baru" else "Password") },
-                            singleLine = true,
-                            visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                            trailingIcon = {
-                                IconButton(onClick = { showPassword = !showPassword }) {
+                                if (mode == AuthMode.LOGIN) {
                                     Icon(
-                                        imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
-                                        contentDescription = "Tampilkan password"
+                                        imageVector = Icons.Rounded.AutoAwesome,
+                                        contentDescription = null,
+                                        tint = KopOrange,
+                                        modifier = Modifier.size(20.dp)
                                     )
                                 }
-                            },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("auth_password_input")
-                        )
-
-                        if (mode == AuthMode.REGISTER) {
-                            OutlinedTextField(
-                                value = confirmPassword,
-                                onValueChange = { confirmPassword = it; onClearError() },
-                                label = { Text("Ulangi Password") },
-                                singleLine = true,
-                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
-                                shape = RoundedCornerShape(12.dp),
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .testTag("auth_confirm_password_input")
-                            )
-                        }
-
-                        if (errorText.isNotBlank()) {
-                            Text(
-                                text = errorText,
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.error,
-                                fontWeight = FontWeight.SemiBold,
-                                textAlign = TextAlign.Start
-                            )
-                        }
-
-                        Button(
-                            onClick = {
-                                when (mode) {
-                                    AuthMode.LOGIN -> onLogin(username, password)
-                                    AuthMode.REGISTER -> onRegister(username, password, confirmPassword)
-                                    AuthMode.RECOVER -> onRecover(username, recCodeInput, password)
-                                }
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = KopOrange),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(50.dp)
-                                .testTag("auth_submit_button")
-                        ) {
+                            }
                             Text(
                                 text = when (mode) {
-                                    AuthMode.LOGIN -> "Masuk"
-                                    AuthMode.REGISTER -> "Simpan Akun"
-                                    AuthMode.RECOVER -> "Atur Ulang Password"
+                                    AuthMode.LOGIN -> "Masukkan username dan password akun lokal perangkat."
+                                    AuthMode.REGISTER -> "Buat akun lokal untuk mengunci aplikasi & melindungi data nasabah."
+                                    AuthMode.RECOVER -> "Masukkan kode pemulihan dari kartu pemulihan Anda."
                                 },
-                                style = MaterialTheme.typography.labelLarge
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
-                        }
 
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
+                            OutlinedTextField(
+                                value = username,
+                                onValueChange = { username = it; onClearError() },
+                                label = { Text("Username") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Person,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                singleLine = true,
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = KopOrange,
+                                    unfocusedBorderColor = KopOrange.copy(alpha = 0.45f),
+                                    focusedLabelColor = KopOrangeDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("auth_username_input")
+                            )
+
+                            if (mode == AuthMode.RECOVER) {
+                                OutlinedTextField(
+                                    value = recCodeInput,
+                                    onValueChange = { recCodeInput = it; onClearError() },
+                                    label = { Text("Kode Pemulihan (32 karakter)") },
+                                    leadingIcon = { Icon(Icons.Rounded.Key, contentDescription = null) },
+                                    singleLine = true,
+                                    textStyle = MaterialTheme.typography.bodyMedium.copy(fontFamily = JetBrainsMono),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = KopOrange,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_recovery_code_input")
+                                )
+                            }
+
+                            OutlinedTextField(
+                                value = password,
+                                onValueChange = { password = it; onClearError() },
+                                label = { Text(if (mode == AuthMode.RECOVER) "Password Baru" else "Password") },
+                                leadingIcon = {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Lock,
+                                        contentDescription = null,
+                                        tint = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                },
+                                singleLine = true,
+                                visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                trailingIcon = {
+                                    IconButton(onClick = { showPassword = !showPassword }) {
+                                        Icon(
+                                            imageVector = if (showPassword) Icons.Rounded.VisibilityOff else Icons.Rounded.Visibility,
+                                            contentDescription = "Tampilkan password"
+                                        )
+                                    }
+                                },
+                                shape = RoundedCornerShape(16.dp),
+                                colors = OutlinedTextFieldDefaults.colors(
+                                    focusedBorderColor = KopOrange,
+                                    unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant,
+                                    focusedLabelColor = KopOrangeDeep
+                                ),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("auth_password_input")
+                            )
+
+                            if (mode == AuthMode.REGISTER) {
+                                OutlinedTextField(
+                                    value = confirmPassword,
+                                    onValueChange = { confirmPassword = it; onClearError() },
+                                    label = { Text("Ulangi Password") },
+                                    leadingIcon = { Icon(Icons.Rounded.Lock, contentDescription = null) },
+                                    singleLine = true,
+                                    visualTransformation = if (showPassword) VisualTransformation.None else PasswordVisualTransformation(),
+                                    shape = RoundedCornerShape(16.dp),
+                                    colors = OutlinedTextFieldDefaults.colors(
+                                        focusedBorderColor = KopOrange,
+                                        unfocusedBorderColor = MaterialTheme.colorScheme.outlineVariant
+                                    ),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_confirm_password_input")
+                                )
+                            }
+
+                            if (errorText.isNotBlank()) {
+                                Text(
+                                    text = errorText,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.error,
+                                    fontWeight = FontWeight.SemiBold,
+                                    textAlign = TextAlign.Start
+                                )
+                            }
+
+                            Spacer(Modifier.height(2.dp))
+
+                            // Glowing pill gradient primary submit button
+                            Surface(
+                                onClick = {
+                                    when (mode) {
+                                        AuthMode.LOGIN -> onLogin(username, password)
+                                        AuthMode.REGISTER -> onRegister(username, password, confirmPassword)
+                                        AuthMode.RECOVER -> onRecover(username, recCodeInput, password)
+                                    }
+                                },
+                                shape = RoundedCornerShape(999.dp),
+                                color = Color.Transparent,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(52.dp)
+                                    .shadow(
+                                        elevation = 10.dp,
+                                        shape = RoundedCornerShape(999.dp),
+                                        ambientColor = palette.accent.copy(alpha = 0.50f),
+                                        spotColor = palette.accent.copy(alpha = 0.55f)
+                                    )
+                                    .testTag("auth_submit_button")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .background(
+                                            Brush.horizontalGradient(
+                                                colors = listOf(palette.accentDeep, palette.accent, palette.accentBright)
+                                            )
+                                        )
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                    ) {
+                                        Text(
+                                            text = when (mode) {
+                                                AuthMode.LOGIN -> "Masuk"
+                                                AuthMode.REGISTER -> "Simpan Akun"
+                                                AuthMode.RECOVER -> "Atur Ulang Password"
+                                            },
+                                            style = MaterialTheme.typography.titleSmall,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White
+                                        )
+                                        if (mode == AuthMode.LOGIN) {
+                                            Icon(
+                                                imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                                                contentDescription = null,
+                                                tint = Color.White,
+                                                modifier = Modifier.size(18.dp)
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+
                             if (mode == AuthMode.LOGIN && accountInfo.hasAccount) {
                                 TextButton(
                                     onClick = {
@@ -306,13 +418,18 @@ fun AuthGateScreen(
                                         password = ""
                                         onClearError()
                                     },
-                                    modifier = Modifier.testTag("auth_forgot_button")
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .testTag("auth_forgot_button")
                                 ) {
-                                    Text("Lupa Password?")
+                                    Text(
+                                        text = "Lupa Password?",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
                                 }
-                            } else {
-                                Spacer(Modifier.height(1.dp))
                             }
+
                             if (mode != AuthMode.LOGIN && accountInfo.hasAccount) {
                                 TextButton(
                                     onClick = {
@@ -320,41 +437,43 @@ fun AuthGateScreen(
                                         password = ""
                                         onClearError()
                                     },
-                                    modifier = Modifier.testTag("auth_back_login_button")
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .testTag("auth_back_login_button")
                                 ) {
-                                    Text("Kembali ke Login")
+                                    Text("Kembali ke Login", fontWeight = FontWeight.SemiBold)
                                 }
                             }
-                        }
 
-                        if (!accountInfo.hasAccount) {
-                            TextButton(
-                                onClick = onContinueWithoutAccount,
-                                modifier = Modifier
-                                    .align(Alignment.CenterHorizontally)
-                                    .testTag("auth_skip_register_button")
-                            ) {
-                                Text("Lanjut Tanpa Password")
+                            if (!accountInfo.hasAccount) {
+                                TextButton(
+                                    onClick = onContinueWithoutAccount,
+                                    modifier = Modifier
+                                        .align(Alignment.CenterHorizontally)
+                                        .testTag("auth_skip_register_button")
+                                ) {
+                                    Text("Lanjut Tanpa Password")
+                                }
                             }
-                        }
 
-                        OutlinedButton(
-                            onClick = onExitApp,
-                            border = BorderStroke(1.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.65f)),
-                            colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(48.dp)
-                                .testTag("auth_exit_app_button")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Rounded.PowerSettingsNew,
-                                contentDescription = null,
-                                modifier = Modifier.size(18.dp)
-                            )
-                            Spacer(Modifier.width(8.dp))
-                            Text("Keluar dari Aplikasi", fontWeight = FontWeight.Bold)
+                            OutlinedButton(
+                                onClick = onExitApp,
+                                border = BorderStroke(1.2.dp, MaterialTheme.colorScheme.error.copy(alpha = 0.45f)),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = MaterialTheme.colorScheme.error),
+                                shape = RoundedCornerShape(999.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(48.dp)
+                                    .testTag("auth_exit_app_button")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.PowerSettingsNew,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(18.dp)
+                                )
+                                Spacer(Modifier.width(8.dp))
+                                Text("Keluar dari Aplikasi", fontWeight = FontWeight.SemiBold)
+                            }
                         }
                     }
                 }

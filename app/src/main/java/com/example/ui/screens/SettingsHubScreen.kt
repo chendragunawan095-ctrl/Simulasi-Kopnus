@@ -98,10 +98,19 @@ import com.example.scan.scanner.ScanFilter
 import com.example.scan.ui.screens.SettingsScreen as ScanSettingsScreen
 import com.example.scan.ui.theme.KopnusScanTheme
 import com.example.ui.components.CreatorContactCard
+import com.example.ui.components.SectionTitleAccent
+import com.example.ui.components.ThemeAndBatikPickerCard
+import com.example.ui.components.cardTopRightSwoosh
+import com.example.ui.components.settingsRowCornerWave
+import com.example.ui.theme.AppThemeStyle
+import com.example.ui.theme.BatikMotif
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
+import com.example.ui.theme.KopOrange
 import com.example.ui.theme.KopOrangeGlow
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 
 enum class SettingsSection(
     val title: String,
@@ -158,6 +167,8 @@ fun SettingsHubScreen(
     onResetFormulaConfig: () -> Unit,
     onOpenInsuranceMaster: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
+    onSelectThemeStyle: (AppThemeStyle) -> Unit = {},
+    onSelectBatikMotif: (BatikMotif) -> Unit = {},
     onLockOrSetupAuth: () -> Unit,
     onExportFullBackupToUri: (Uri) -> Unit,
     onShareFullBackup: (String) -> Unit,
@@ -379,6 +390,8 @@ fun SettingsHubScreen(
                         savedSimCount = savedSimCount,
                         savedFormCount = savedFormCount,
                         onToggleDarkMode = onToggleDarkMode,
+                        onSelectThemeStyle = onSelectThemeStyle,
+                        onSelectBatikMotif = onSelectBatikMotif,
                         onLockOrSetupAuth = onLockOrSetupAuth,
                         onExportFullBackupToUri = onExportFullBackupToUri,
                         onShareFullBackup = onShareFullBackup,
@@ -474,6 +487,7 @@ private fun SettingsHubMenu(
         ) {
             item {
                 val hasName = aoProfile.name.isNotBlank()
+                val palette = LocalAppPalette.current
                 Surface(
                     shape = RoundedCornerShape(20.dp),
                     color = MaterialTheme.colorScheme.surface,
@@ -493,7 +507,16 @@ private fun SettingsHubMenu(
                         .testTag("settings_menu_officers"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardTopRightSwoosh(
+                                primaryColor = palette.accent,
+                                secondaryColor = palette.accentGlow,
+                                widthFraction = 0.56f,
+                                heightFraction = 0.65f,
+                                alphaScale = 0.78f
+                            )
+                            .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -503,13 +526,13 @@ private fun SettingsHubMenu(
                                 .size(50.dp)
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
-                                    Brush.linearGradient(colors = listOf(KopNavyDark, KopNavyRoyal)),
+                                    Brush.linearGradient(colors = listOf(palette.heroDark, palette.heroLight)),
                                 ),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Badge,
                                 contentDescription = null,
-                                tint = KopOrangeGlow,
+                                tint = palette.accentGlow,
                                 modifier = Modifier.size(26.dp),
                             )
                         }
@@ -568,13 +591,24 @@ private fun SettingsHubMenu(
             }
 
             item {
-                Text(
-                    text = "Pengaturan Fitur",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    modifier = Modifier.padding(start = 4.dp, top = 4.dp),
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(start = 4.dp, top = 4.dp)
+                ) {
+                    Text(
+                        text = "Pengaturan Fitur",
+                        style = MaterialTheme.typography.titleSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                    val palette = LocalAppPalette.current
+                    SectionTitleAccent(
+                        accentDeep = palette.accentDeep,
+                        accent = palette.accent,
+                        accentBright = palette.accentBright
+                    )
+                }
             }
             item {
                 val promoInfo = if (formulaConfig.promoEnabled) {
@@ -650,11 +684,13 @@ private fun SettingsHubCard(
     testTag: String,
     onClick: () -> Unit,
 ) {
+    val palette = LocalAppPalette.current
+    val waveAccent = if (accentOrange) palette.accent else palette.heroLight
     Surface(
         shape = RoundedCornerShape(18.dp),
         color = MaterialTheme.colorScheme.surface,
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-        shadowElevation = 1.dp,
+        shadowElevation = 2.dp,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(18.dp))
@@ -664,6 +700,7 @@ private fun SettingsHubCard(
         Row(
             modifier = Modifier
                 .fillMaxWidth()
+                .settingsRowCornerWave(accentColor = waveAccent, alphaScale = if (accentOrange) 1.0f else 0.9f)
                 .padding(horizontal = 16.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -858,6 +895,8 @@ private fun AppAndBackupSubPage(
     savedSimCount: Int,
     savedFormCount: Int,
     onToggleDarkMode: (Boolean) -> Unit,
+    onSelectThemeStyle: (AppThemeStyle) -> Unit,
+    onSelectBatikMotif: (BatikMotif) -> Unit,
     onLockOrSetupAuth: () -> Unit,
     onExportFullBackupToUri: (Uri) -> Unit,
     onShareFullBackup: (String) -> Unit,
@@ -892,6 +931,12 @@ private fun AppAndBackupSubPage(
             contentPadding = PaddingValues(16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp),
         ) {
+            item {
+                ThemeAndBatikPickerCard(
+                    onSelectThemeStyle = onSelectThemeStyle,
+                    onSelectBatikMotif = onSelectBatikMotif
+                )
+            }
             item {
                 Surface(
                     shape = RoundedCornerShape(20.dp),

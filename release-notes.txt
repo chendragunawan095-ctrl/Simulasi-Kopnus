@@ -1,4 +1,4 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menghapus tombol pengaturan di sudut kanan atas halaman KopnusForm agar seluruh pengaturan terpusat di tab Setelan utama.
-- Kartu Kontak Pembuat Aplikasi di Setelan kini interaktif: klik nomor WA langsung membuka WhatsApp (dengan cadangan telepon), klik email langsung membuka aplikasi email, serta dilengkapi animasi gelombang modern yang rapi di bagian bawah dalam kartu putih.
-- Menambahkan suara sambutan Bahasa Indonesia (prioritas suara wanita) otomatis setelah AO berhasil login, menyesuaikan nama panggilan dari username (contoh: cendra070 → "Selamat datang, Cendra").
+- Menghadirkan 7 Tema Global (Curved Dynamic, Batik Nusantara, Executive Glass, Royal Emerald, Soft Clay, Midnight Gold, dan Aurora Ocean) yang langsung diterapkan seragam ke seluruh halaman dan sub-aplikasi (KopnusForm, KopnusCam, dan Kopnus Scan).
+- Menambahkan bayang-bayang motif Batik Indonesia (Kawung, Parang, Mega Mendung, dan Kawung & Parang) yang tampil halus di seluruh latar, header, Login AO, animasi transisi, dan sub-aplikasi, serta dapat dipilih atau dimatikan lewat Setelan → Aplikasi & Cadangan.
+- Mempertahankan sapaan suara wanita Bahasa Indonesia dengan iringan ringtone lembut dan animasi penuh layar saat login maupun logout berhasil.

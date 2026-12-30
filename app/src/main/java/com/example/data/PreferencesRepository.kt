@@ -13,6 +13,8 @@ import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
 import com.example.domain.LoanFormulaConfig
 import com.example.domain.LocalAccountInfo
 import com.example.form.util.SignatureSizeHelper
+import com.example.ui.theme.AppThemeStyle
+import com.example.ui.theme.BatikMotif
 import android.os.Build
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
@@ -30,6 +32,8 @@ class PreferencesRepository(private val context: Context) {
 
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("dark_mode")
+        val APP_THEME_STYLE = stringPreferencesKey("app_theme_style")
+        val BATIK_MOTIF = stringPreferencesKey("batik_motif")
         val ADMIN_RATE_PERCENT = doublePreferencesKey("admin_rate_percent")
         val LOAN_FORMULA_CONFIG_JSON = stringPreferencesKey("loan_formula_config_json")
         val AO_NAME = stringPreferencesKey("ao_name")
@@ -48,6 +52,14 @@ class PreferencesRepository(private val context: Context) {
     }
 
     val darkModeFlow: Flow<Boolean> = context.dataStore.data.map { it[Keys.DARK_MODE] ?: false }
+
+    val appThemeStyleFlow: Flow<AppThemeStyle> = context.dataStore.data.map {
+        AppThemeStyle.fromId(it[Keys.APP_THEME_STYLE])
+    }
+
+    val batikMotifFlow: Flow<BatikMotif> = context.dataStore.data.map {
+        BatikMotif.fromId(it[Keys.BATIK_MOTIF])
+    }
 
     val adminRatePercentFlow: Flow<Double> = context.dataStore.data.map {
         it[Keys.ADMIN_RATE_PERCENT] ?: DEFAULT_ADMIN_RATE_PERCENT
@@ -82,6 +94,19 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun setDarkMode(enabled: Boolean) {
         context.dataStore.edit { it[Keys.DARK_MODE] = enabled }
+    }
+
+    suspend fun saveAppThemeStyle(style: AppThemeStyle, applyDefaultBatik: Boolean = true) {
+        context.dataStore.edit {
+            it[Keys.APP_THEME_STYLE] = style.id
+            if (applyDefaultBatik) {
+                it[Keys.BATIK_MOTIF] = style.defaultBatik.id
+            }
+        }
+    }
+
+    suspend fun saveBatikMotif(motif: BatikMotif) {
+        context.dataStore.edit { it[Keys.BATIK_MOTIF] = motif.id }
     }
 
     suspend fun saveAdminRatePercent(ratePercent: Double) {

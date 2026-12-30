@@ -103,6 +103,11 @@ import com.example.form.ui.theme.PosOrangeBright
 import com.example.form.ui.theme.PosOrangeContainer
 import com.example.form.ui.theme.PosOrangeDark
 import com.example.form.util.IndoFormat
+import com.example.ui.components.batikWatermark
+import com.example.ui.components.cardTopRightSwoosh
+import com.example.ui.components.formHeroHeaderDecoration
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 
 @Composable
 fun HomeScreen(
@@ -172,44 +177,25 @@ fun HomeScreen(
             )
         }
     ) { innerPadding ->
+        val palette = LocalAppPalette.current
+        val themeConfig = LocalAppThemeConfig.current
         Column(
             modifier = Modifier
                 .fillMaxSize()
+                .batikWatermark(
+                    motif = themeConfig.batikMotif,
+                    color = palette.batikColor,
+                    alpha = if (palette.isDark) 0.04f else 0.028f,
+                    tileSizeDp = 62f
+                )
                 .padding(innerPadding)
         ) {
-            // Elegant Gradient Navy Hero Header with subtle warm Orange glow arc
+            // Elegant Gradient Hero Header with curved ribbon and Batik shadow
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(bottomStart = 28.dp, bottomEnd = 28.dp))
-                    .background(
-                        Brush.linearGradient(
-                            colors = listOf(KopnusNavyDark, KopnusNavy, KopnusNavyMid)
-                        )
-                    )
-                    .drawBehind {
-                        // Subtle glowing orange aura at top-right corner
-                        drawCircle(
-                            brush = Brush.radialGradient(
-                                colors = listOf(
-                                    PosOrange.copy(alpha = 0.32f),
-                                    Color.Transparent
-                                ),
-                                center = Offset(size.width * 0.92f, size.height * 0.12f),
-                                radius = size.width * 0.58f
-                            ),
-                            radius = size.width * 0.58f,
-                            center = Offset(size.width * 0.92f, size.height * 0.12f)
-                        )
-                        // Thin vibrant orange bottom ribbon accent
-                        drawRect(
-                            brush = Brush.horizontalGradient(
-                                colors = listOf(PosOrange, PosOrangeBright, Color.Transparent)
-                            ),
-                            topLeft = Offset(0f, size.height - 4.dp.toPx()),
-                            size = androidx.compose.ui.geometry.Size(size.width, 4.dp.toPx())
-                        )
-                    }
+                    .formHeroHeaderDecoration(palette = palette, batikMotif = themeConfig.batikMotif)
                     .padding(horizontal = 20.dp, vertical = 20.dp)
             ) {
                 Column(verticalArrangement = Arrangement.spacedBy(16.dp)) {
@@ -327,7 +313,7 @@ fun HomeScreen(
                             }
                         },
                         singleLine = true,
-                        shape = RoundedCornerShape(16.dp),
+                        shape = RoundedCornerShape(24.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = PosOrange,
                             unfocusedBorderColor = Color.Transparent,
@@ -348,7 +334,7 @@ fun HomeScreen(
                     OutlinedButton(
                         onClick = { startExportDialog(allItemsForExport) },
                         enabled = allItemsForExport.isNotEmpty(),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
                         border = BorderStroke(1.dp, if (allItemsForExport.isNotEmpty()) KopnusNavy.copy(alpha = 0.45f) else MaterialTheme.colorScheme.outlineVariant),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -374,7 +360,7 @@ fun HomeScreen(
                     }
                     Button(
                         onClick = { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = KopnusNavy,
                             contentColor = Color.White
@@ -639,7 +625,18 @@ private fun LoanApplicationCard(
         border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 2.dp)
     ) {
-        Row(modifier = Modifier.height(IntrinsicSize.Min)) {
+        val palette = LocalAppPalette.current
+        Row(
+            modifier = Modifier
+                .height(IntrinsicSize.Min)
+                .cardTopRightSwoosh(
+                    primaryColor = palette.accent,
+                    secondaryColor = palette.accentBright,
+                    widthFraction = 0.44f,
+                    heightFraction = 0.56f,
+                    alphaScale = 0.85f
+                )
+        ) {
             Box(
                 modifier = Modifier
                     .width(5.dp)

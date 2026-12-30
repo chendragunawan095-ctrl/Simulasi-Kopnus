@@ -82,6 +82,9 @@ import com.example.scan.ui.theme.BrandHeroTop
 import com.example.scan.ui.theme.BrandOrangeAccent
 import com.example.scan.ui.theme.BrandOrangeGlow
 import com.example.scan.ui.theme.JetBrainsMono
+import com.example.ui.components.batikWatermark
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 
 @Composable
 fun KopnusCorporateHeroHeader(
@@ -103,6 +106,8 @@ fun KopnusCorporateHeroHeader(
         null
     }
 
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
     val heroShape = RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp)
 
     Box(
@@ -111,35 +116,46 @@ fun KopnusCorporateHeroHeader(
             .clip(heroShape)
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(BrandHeroTop, BrandHeroBottom),
+                    colors = listOf(palette.heroDark, palette.heroMid),
                 ),
             ),
     ) {
-        // Geometric corporate navy-orange ribbon background art
+        // Subtle Indonesian Batik shadow watermark woven into Kopnus Scan hero
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .batikWatermark(
+                    motif = themeConfig.batikMotif,
+                    color = palette.batikHeaderColor,
+                    alpha = 0.085f,
+                    tileSizeDp = 44f
+                )
+        )
+        // Geometric corporate ribbon background art gently blended with active theme
         AsyncImage(
             model = R.drawable.img_kopnus_hero_bg_1798561839588,
             contentDescription = null,
             placeholder = previewPainter,
             error = previewPainter,
             contentScale = ContentScale.Crop,
-            alpha = 0.62f,
+            alpha = 0.28f,
             modifier = Modifier.matchParentSize(),
         )
-        // Left-side navy readability gradient veil
+        // Left-side themed readability gradient veil
         Box(
             modifier = Modifier
                 .matchParentSize()
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            BrandHeroTop.copy(alpha = 0.86f),
-                            BrandHeroTop.copy(alpha = 0.42f),
+                            palette.heroDark.copy(alpha = 0.86f),
+                            palette.heroMid.copy(alpha = 0.42f),
                             Color.Transparent,
                         ),
                     ),
                 ),
         )
-        // Bottom glowing Kopnuspos orange accent line
+        // Bottom glowing accent line
         Box(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
@@ -148,9 +164,9 @@ fun KopnusCorporateHeroHeader(
                 .background(
                     Brush.horizontalGradient(
                         colors = listOf(
-                            BrandOrangeAccent,
-                            BrandOrangeGlow,
-                            BrandOrangeAccent.copy(alpha = 0.55f),
+                            palette.accent,
+                            palette.accentGlow,
+                            palette.accent.copy(alpha = 0.55f),
                         ),
                     ),
                 ),

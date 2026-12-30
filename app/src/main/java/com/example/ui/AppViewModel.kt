@@ -33,6 +33,8 @@ import com.example.domain.SavedSimulation
 import com.example.domain.SimulationResult
 import com.example.domain.SimulationToFormMapper
 import com.example.domain.TenorScenario
+import com.example.ui.theme.AppThemeStyle
+import com.example.ui.theme.BatikMotif
 import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
@@ -56,6 +58,11 @@ enum class AppTab(val label: String) {
     FORM("Formulir"),
     TOOLS("Alat"),
     SETTINGS("Setelan")
+}
+
+sealed interface AuthTransitionEvent {
+    data class LoginSuccess(val username: String, val eventId: Long = System.nanoTime()) : AuthTransitionEvent
+    data class LogoutSuccess(val eventId: Long = System.nanoTime()) : AuthTransitionEvent
 }
 
 sealed interface AlertDialogState {
@@ -102,11 +109,17 @@ class AppViewModel(
     private val _snackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbar: SharedFlow<String> = _snackbar.asSharedFlow()
 
-    private val _welcomeSpeech = MutableSharedFlow<String>(extraBufferCapacity = 2)
-    val welcomeSpeech: SharedFlow<String> = _welcomeSpeech.asSharedFlow()
+    private val _authTransitionEvent = MutableSharedFlow<AuthTransitionEvent>(extraBufferCapacity = 2)
+    val authTransitionEvent: SharedFlow<AuthTransitionEvent> = _authTransitionEvent.asSharedFlow()
 
     val darkMode: StateFlow<Boolean> = prefsRepo.darkModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
+
+    val themeStyle: StateFlow<AppThemeStyle> = prefsRepo.appThemeStyleFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppThemeStyle.CURVED_DYNAMIC)
+
+    val batikMotif: StateFlow<BatikMotif> = prefsRepo.batikMotifFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BatikMotif.KAWUNG)
 
     val adminRatePercent: StateFlow<Double> = prefsRepo.adminRatePercentFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_ADMIN_RATE_PERCENT)
@@ -1029,6 +1042,21 @@ class AppViewModel(
         _uiState.update { it.copy(ktpReviewResult = null) }
     }
 
+    fun selectThemeStyle(style: AppThemeStyle) {
+        viewModelScope.launch {
+            prefsRepo.saveAppThemeStyle(style, applyDefaultBatik = true)
+            emitMessage("Tema diganti ke ${style.displayName}.")
+        }
+    }
+
+    fun selectBatikMotif(motif: BatikMotif) {
+        viewModelScope.launch {
+            prefsRepo.saveBatikMotif(motif)
+            val label = if (motif == BatikMotif.NONE) "Motif batik dimatikan" else "Motif Batik ${motif.label} aktif"
+            emitMessage(label)
+        }
+    }
+
     // Local AO Auth Actions
     fun login(username: String, password: String) {
         viewModelScope.launch {
@@ -1037,7 +1065,7 @@ class AppViewModel(
                     val cleanUser = username.trim()
                     _uiState.update { it.copy(isUnlocked = true, authError = "") }
                     emitMessage("Selamat datang, $cleanUser.")
-                    _welcomeSpeech.tryEmit(cleanUser)
+                    _authTransitionEvent.tryEmit(AuthTransitionEvent.LoginSuccess(cleanUser))
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(authError = err.message ?: "Login gagal.") }
@@ -1086,7 +1114,7 @@ class AppViewModel(
             it.copy(authRecoveryCode = null, authRecoveryUser = "", isUnlocked = true)
         }
         if (registeredUser.isNotBlank()) {
-            _welcomeSpeech.tryEmit(registeredUser)
+            _authTransitionEvent.tryEmit(AuthTransitionEvent.LoginSuccess(registeredUser))
         }
     }
 
@@ -1118,6 +1146,7 @@ class AppViewModel(
 
     fun confirmLogout() {
         _uiState.update { it.copy(showLogoutConfirm = false, isUnlocked = false, authError = "") }
+        _authTransitionEvent.tryEmit(AuthTransitionEvent.LogoutSuccess())
     }
 
     fun notifyUseLogoutToExit() {

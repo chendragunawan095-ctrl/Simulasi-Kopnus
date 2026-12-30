@@ -94,10 +94,14 @@ import com.example.ui.components.DatePickerField
 import com.example.ui.components.MoneyInputField
 import com.example.ui.components.SectionHeader
 import com.example.ui.components.SegmentedChoiceRow
+import com.example.ui.components.cardTopRightSwoosh
+import com.example.ui.components.dynamicCardWaveOverlay
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.KopGold
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 import com.example.ui.theme.KopNavyRoyal
 import com.example.ui.theme.KopOrange
 import com.example.ui.theme.KopOrangeGlow
@@ -192,8 +196,18 @@ fun CalculatorScreen(
                     shadowElevation = 2.dp,
                     modifier = Modifier.fillMaxWidth()
                 ) {
+                    val palette = LocalAppPalette.current
                     Column(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardTopRightSwoosh(
+                                primaryColor = palette.accent,
+                                secondaryColor = palette.accentGlow,
+                                widthFraction = 0.56f,
+                                heightFraction = 0.24f,
+                                alphaScale = 0.88f
+                            )
+                            .padding(16.dp),
                         verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
                         SectionHeader(
@@ -1139,9 +1153,11 @@ private fun ExecutiveHeroSummaryCard(
     val isReady = livePreview.installment != null
     val isOver = livePreview.isOverLimit
 
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
     Surface(
         shape = RoundedCornerShape(22.dp),
-        color = KopNavy,
+        color = palette.heroMid,
         shadowElevation = 6.dp,
         border = BorderStroke(1.dp, Color.White.copy(alpha = 0.12f)),
         modifier = Modifier.fillMaxWidth()
@@ -1151,22 +1167,16 @@ private fun ExecutiveHeroSummaryCard(
                 .fillMaxWidth()
                 .background(
                     Brush.linearGradient(
-                        colors = listOf(KopNavyDark, KopNavy, KopNavyRoyal)
+                        colors = listOf(palette.heroDark, palette.heroMid, palette.heroLight)
                     )
                 )
-                .drawBehind {
-                    // Subtle metallic concentric curves evocative of priority banking cards
-                    drawCircle(
-                        color = Color.White.copy(alpha = 0.05f),
-                        radius = size.height * 0.95f,
-                        center = Offset(size.width * 0.96f, size.height * 0.1f)
-                    )
-                    drawCircle(
-                        color = KopOrange.copy(alpha = 0.11f),
-                        radius = size.height * 0.58f,
-                        center = Offset(size.width * 0.98f, size.height * 0.88f)
-                    )
-                }
+                .dynamicCardWaveOverlay(
+                    accentColor = Color.White,
+                    glowColor = palette.accent,
+                    strength = 1.15f,
+                    batikMotif = themeConfig.batikMotif,
+                    batikAlpha = 0.085f
+                )
         ) {
             Column(
                 modifier = Modifier

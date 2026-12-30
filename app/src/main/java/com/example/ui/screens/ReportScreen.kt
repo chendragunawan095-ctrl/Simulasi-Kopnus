@@ -64,13 +64,17 @@ import com.example.domain.SavedSimulation
 import com.example.domain.SimulationResult
 import com.example.form.model.ApplicationStatus
 import com.example.form.model.LoanApplicationDoc
+import com.example.ui.components.CardLeftCurvedAccent
 import com.example.ui.components.ConfirmActionDialog
 import com.example.ui.theme.JetBrainsMono
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
 import com.example.ui.theme.KopOrange
+import com.example.ui.theme.KopOrangeBright
+import com.example.ui.theme.KopOrangeDeep
 import com.example.ui.theme.KopOrangeGlow
+import com.example.ui.theme.LocalAppPalette
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -196,7 +200,7 @@ fun ReportScreen(
                         placeholder = { Text("Cari laporan atau nama nasabah...") },
                         leadingIcon = { Icon(Icons.Rounded.Search, contentDescription = null) },
                         singleLine = true,
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(999.dp),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("reports_search_input")
@@ -584,11 +588,10 @@ private fun SavedSimulationReportCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(KopNavy)
+            val palette = LocalAppPalette.current
+            CardLeftCurvedAccent(
+                color = palette.heroMid,
+                modifier = Modifier.fillMaxHeight()
             )
             Column(
                 modifier = Modifier
@@ -681,7 +684,7 @@ private fun SavedSimulationReportCard(
                         onClick = onPreviewPdf,
                         enabled = !isExportingPdf,
                         colors = ButtonDefaults.buttonColors(containerColor = KopNavy),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -695,8 +698,8 @@ private fun SavedSimulationReportCard(
                     OutlinedButton(
                         onClick = onPrintPdf,
                         enabled = !isExportingPdf,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, KopNavy.copy(alpha = 0.45f)),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.2.dp, KopNavy.copy(alpha = 0.55f)),
                         contentPadding = PaddingValues(horizontal = 10.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -720,8 +723,8 @@ private fun SavedSimulationReportCard(
                 }
                 OutlinedButton(
                     onClick = onRecalculate,
-                    shape = RoundedCornerShape(10.dp),
-                    border = BorderStroke(1.dp, KopOrange.copy(alpha = 0.65f)),
+                    shape = RoundedCornerShape(999.dp),
+                    border = BorderStroke(1.2.dp, KopOrange.copy(alpha = 0.70f)),
                     colors = ButtonDefaults.outlinedButtonColors(contentColor = KopOrange),
                     modifier = Modifier
                         .fillMaxWidth()
@@ -774,11 +777,10 @@ private fun SavedFormReportCard(
                 .fillMaxWidth()
                 .height(IntrinsicSize.Min)
         ) {
-            Box(
-                modifier = Modifier
-                    .width(5.dp)
-                    .fillMaxHeight()
-                    .background(KopOrange)
+            val palette = LocalAppPalette.current
+            CardLeftCurvedAccent(
+                color = palette.accent,
+                modifier = Modifier.fillMaxHeight()
             )
             Column(
                 modifier = Modifier
@@ -868,7 +870,7 @@ private fun SavedFormReportCard(
                     Button(
                         onClick = onPreviewPdf,
                         colors = ButtonDefaults.buttonColors(containerColor = KopOrange, contentColor = Color.White),
-                        shape = RoundedCornerShape(10.dp),
+                        shape = RoundedCornerShape(999.dp),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .weight(1f)
@@ -881,8 +883,8 @@ private fun SavedFormReportCard(
                     }
                     OutlinedButton(
                         onClick = onPrintPdf,
-                        shape = RoundedCornerShape(10.dp),
-                        border = BorderStroke(1.dp, KopOrange.copy(alpha = 0.55f)),
+                        shape = RoundedCornerShape(999.dp),
+                        border = BorderStroke(1.2.dp, KopOrange.copy(alpha = 0.65f)),
                         contentPadding = PaddingValues(horizontal = 8.dp),
                         modifier = Modifier
                             .weight(1f)

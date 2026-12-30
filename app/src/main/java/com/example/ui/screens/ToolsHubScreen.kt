@@ -40,11 +40,15 @@ import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.example.domain.AoProfile
+import com.example.ui.components.cardTopRightSwoosh
+import com.example.ui.components.dynamicCardWaveOverlay
 import com.example.ui.theme.KopNavy
 import com.example.ui.theme.KopNavyDark
 import com.example.ui.theme.KopNavyRoyal
 import com.example.ui.theme.KopOrange
 import com.example.ui.theme.KopOrangeGlow
+import com.example.ui.theme.LocalAppPalette
+import com.example.ui.theme.LocalAppThemeConfig
 
 /**
  * Executive hub tab giving 1-tap access to both KopnusCam and KopnusScan
@@ -60,6 +64,8 @@ fun ToolsHubScreen(
     onOpenSettings: () -> Unit,
     modifier: Modifier = Modifier,
 ) {
+    val palette = LocalAppPalette.current
+    val themeConfig = LocalAppThemeConfig.current
     Box(
         modifier = modifier.fillMaxSize(),
         contentAlignment = Alignment.TopCenter,
@@ -85,7 +91,16 @@ fun ToolsHubScreen(
                         .testTag("tools_ao_summary_card"),
                 ) {
                     Row(
-                        modifier = Modifier.padding(16.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .cardTopRightSwoosh(
+                                primaryColor = palette.accent,
+                                secondaryColor = palette.accentGlow,
+                                widthFraction = 0.56f,
+                                heightFraction = 0.65f,
+                                alphaScale = 0.72f
+                            )
+                            .padding(16.dp),
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.spacedBy(12.dp),
                     ) {
@@ -96,14 +111,14 @@ fun ToolsHubScreen(
                                 .clip(RoundedCornerShape(14.dp))
                                 .background(
                                     Brush.linearGradient(
-                                        colors = listOf(KopNavyDark, KopNavyRoyal)
+                                        colors = listOf(palette.heroDark, palette.heroLight)
                                     )
                                 ),
                         ) {
                             Icon(
                                 imageVector = Icons.Rounded.Badge,
                                 contentDescription = null,
-                                tint = KopOrangeGlow,
+                                tint = palette.accentGlow,
                                 modifier = Modifier.size(26.dp),
                             )
                         }
@@ -161,8 +176,9 @@ fun ToolsHubScreen(
                     description = "Kamera lapangan dengan stamp lokasi GPS, anti-fake GPS, filter wajah, galeri foto, dan ekspor laporan.",
                     statText = "$camPhotoCount foto tersimpan",
                     icon = Icons.Rounded.CameraAlt,
-                    gradientColors = listOf(KopNavyDark, KopNavy),
-                    accentColor = KopOrangeGlow,
+                    gradientColors = listOf(palette.heroDark, palette.heroMid),
+                    accentColor = palette.accentGlow,
+                    batikMotif = themeConfig.batikMotif,
                     onClick = onOpenKopnusCam,
                     testTag = "open_kopnus_cam_card",
                 )
@@ -175,8 +191,9 @@ fun ToolsHubScreen(
                     description = "Pindai KTP, KK, SK, atau Karip dengan deteksi tepi otomatis, gabung kartu 2 sisi A4, kompres PDF, dan kirim ke WA Admin.",
                     statText = "$scanDocumentCount dokumen PDF",
                     icon = Icons.Rounded.DocumentScanner,
-                    gradientColors = listOf(KopOrange, Color(0xFFD45200)),
+                    gradientColors = listOf(palette.secondaryCardStart, palette.secondaryCardEnd),
                     accentColor = Color.White,
+                    batikMotif = themeConfig.batikMotif,
                     onClick = onOpenKopnusScan,
                     testTag = "open_kopnus_scan_card",
                 )
@@ -194,6 +211,7 @@ private fun ToolFeatureCard(
     icon: ImageVector,
     gradientColors: List<Color>,
     accentColor: Color,
+    batikMotif: com.example.ui.theme.BatikMotif,
     onClick: () -> Unit,
     testTag: String,
 ) {
@@ -210,6 +228,13 @@ private fun ToolFeatureCard(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(Brush.linearGradient(colors = gradientColors))
+                .dynamicCardWaveOverlay(
+                    accentColor = Color.White,
+                    glowColor = accentColor,
+                    strength = 1.1f,
+                    batikMotif = batikMotif,
+                    batikAlpha = 0.085f
+                )
                 .padding(20.dp),
         ) {
             Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {

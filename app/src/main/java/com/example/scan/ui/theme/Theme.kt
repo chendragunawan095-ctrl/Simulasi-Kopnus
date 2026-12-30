@@ -4,65 +4,12 @@ import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Shapes
-import androidx.compose.material3.darkColorScheme
-import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
-import androidx.compose.ui.graphics.Color
+import androidx.compose.runtime.remember
 import androidx.compose.ui.unit.dp
-
-private val KopnusLightScheme = lightColorScheme(
-    primary = NavyPrimary,
-    onPrimary = Color.White,
-    primaryContainer = NavySoft,
-    onPrimaryContainer = NavyDeep,
-    secondary = OrangePrimary,
-    onSecondary = Color.White,
-    secondaryContainer = OrangeSoft,
-    onSecondaryContainer = OrangeDark,
-    tertiary = OrangeDeep,
-    onTertiary = Color.White,
-    tertiaryContainer = OrangeSoft,
-    onTertiaryContainer = OrangeDark,
-    background = PaperCanvas,
-    onBackground = InkPrimary,
-    surface = PaperWhite,
-    onSurface = InkPrimary,
-    surfaceVariant = PaperSurfaceVariant,
-    onSurfaceVariant = InkSecondary,
-    outline = DividerSubtle,
-    outlineVariant = DividerSubtle,
-    error = CrimsonError,
-    onError = Color.White,
-    errorContainer = CrimsonSoft,
-    onErrorContainer = CrimsonError,
-)
-
-private val KopnusDarkScheme = darkColorScheme(
-    primary = NavyBright,
-    onPrimary = Color.White,
-    primaryContainer = ObsidianSurfaceHigh,
-    onPrimaryContainer = ChalkText,
-    secondary = OrangePrimary,
-    onSecondary = Color.White,
-    secondaryContainer = Color(0xFF4A2208),
-    onSecondaryContainer = OrangeSoft,
-    tertiary = OrangeVibrant,
-    onTertiary = Color(0xFF2B1100),
-    tertiaryContainer = Color(0xFF4A2208),
-    onTertiaryContainer = OrangeSoft,
-    background = ObsidianCanvas,
-    onBackground = ChalkText,
-    surface = ObsidianSurface,
-    onSurface = ChalkText,
-    surfaceVariant = ObsidianSurfaceHigh,
-    onSurfaceVariant = ChalkSecondary,
-    outline = ObsidianOutline,
-    outlineVariant = ObsidianOutline,
-    error = Color(0xFFF87171),
-    onError = Color(0xFF450A0A),
-    errorContainer = Color(0xFF451616),
-    onErrorContainer = Color(0xFFFECACA),
-)
+import com.example.ui.theme.LocalAppThemeConfig
+import com.example.ui.theme.palette
+import com.example.ui.theme.toColorScheme
 
 val KopnusShapes = Shapes(
     extraSmall = RoundedCornerShape(6.dp),
@@ -77,7 +24,11 @@ fun KopnusScanTheme(
     darkTheme: Boolean = isSystemInDarkTheme(),
     content: @Composable () -> Unit,
 ) {
-    val colorScheme = if (darkTheme) KopnusDarkScheme else KopnusLightScheme
+    val config = LocalAppThemeConfig.current
+    val effectiveDark = darkTheme || config.darkMode
+    val colorScheme = remember(config.style, effectiveDark) {
+        config.style.palette(dark = effectiveDark).toColorScheme()
+    }
     MaterialTheme(
         colorScheme = colorScheme,
         typography = KopnusTypography,

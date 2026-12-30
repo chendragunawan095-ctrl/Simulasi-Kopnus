@@ -102,6 +102,9 @@ class AppViewModel(
     private val _snackbar = MutableSharedFlow<String>(extraBufferCapacity = 4)
     val snackbar: SharedFlow<String> = _snackbar.asSharedFlow()
 
+    private val _welcomeSpeech = MutableSharedFlow<String>(extraBufferCapacity = 2)
+    val welcomeSpeech: SharedFlow<String> = _welcomeSpeech.asSharedFlow()
+
     val darkMode: StateFlow<Boolean> = prefsRepo.darkModeFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), false)
 
@@ -1031,8 +1034,10 @@ class AppViewModel(
         viewModelScope.launch {
             prefsRepo.verifyLogin(username, password)
                 .onSuccess {
+                    val cleanUser = username.trim()
                     _uiState.update { it.copy(isUnlocked = true, authError = "") }
-                    emitMessage("Selamat datang, ${username.trim()}.")
+                    emitMessage("Selamat datang, $cleanUser.")
+                    _welcomeSpeech.tryEmit(cleanUser)
                 }
                 .onFailure { err ->
                     _uiState.update { it.copy(authError = err.message ?: "Login gagal.") }
@@ -1076,8 +1081,12 @@ class AppViewModel(
     }
 
     fun dismissRecoveryCard() {
+        val registeredUser = _uiState.value.authRecoveryUser.trim()
         _uiState.update {
             it.copy(authRecoveryCode = null, authRecoveryUser = "", isUnlocked = true)
+        }
+        if (registeredUser.isNotBlank()) {
+            _welcomeSpeech.tryEmit(registeredUser)
         }
     }
 

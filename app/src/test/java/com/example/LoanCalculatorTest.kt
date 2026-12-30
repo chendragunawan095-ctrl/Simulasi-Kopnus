@@ -559,5 +559,14 @@ class LoanCalculatorTest {
             )
         )
     }
+
+    @Test
+    fun welcomeVoice_extractsCleanFirstNameFromUsername() {
+        assertEquals("Cendra", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("cendra070"))
+        assertEquals("Siti", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("siti.rahma99"))
+        assertEquals("Andi", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("ANDI_12"))
+        assertEquals("Budi", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("  budi santoso  "))
+        assertEquals("rekan", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("12345"))
+    }
 }
 

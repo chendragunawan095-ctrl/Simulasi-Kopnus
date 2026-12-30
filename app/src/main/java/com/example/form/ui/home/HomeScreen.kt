@@ -116,7 +116,7 @@ fun HomeScreen(
     onExportToUri: (Uri, List<LoanApplicationDoc>) -> Unit = { _, _ -> },
     onShareExport: (List<LoanApplicationDoc>, String) -> Unit = { _, _ -> },
     onImportFromUri: (Uri) -> Unit = {},
-    onOpenSettings: () -> Unit = {}
+    onOpenSettings: (() -> Unit)? = null
 ) {
     var searchQuery by remember { mutableStateOf("") }
     var statusFilter by remember { mutableStateOf<ApplicationStatus?>(null) }
@@ -266,18 +266,20 @@ fun HomeScreen(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
                                 )
                             }
-                            IconButton(
-                                onClick = onOpenSettings,
-                                modifier = Modifier
-                                    .clip(CircleShape)
-                                    .background(Color.White.copy(alpha = 0.14f))
-                                    .testTag("form_home_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Tune,
-                                    contentDescription = "Pengaturan Formulir & Printer",
-                                    tint = Color.White
-                                )
+                            if (onOpenSettings != null) {
+                                IconButton(
+                                    onClick = onOpenSettings,
+                                    modifier = Modifier
+                                        .clip(CircleShape)
+                                        .background(Color.White.copy(alpha = 0.14f))
+                                        .testTag("form_home_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.Tune,
+                                        contentDescription = "Pengaturan Formulir & Printer",
+                                        tint = Color.White
+                                    )
+                                }
                             }
                         }
                     }

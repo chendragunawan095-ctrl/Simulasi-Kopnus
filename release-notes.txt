@@ -1,5 +1,4 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Mengunci ketat batas usia masuk sesuai tabel 7.1–7.3: tambah pilihan pengelola pensiun Asabri (min 53 thn) / Taspen (min 55 thn) untuk Pensiun Sendiri, dukungan bulan minimal (Pensiun Janda min 39 thn 9 bln), penolakan otomatis di luar rentang usia, serta kolom pengaturan Min Bln dan Min Taspen di Setelan → Simulasi Pinjaman.
-- Menambahkan tombol Hitung Ulang pada kartu laporan simulasi aktif dan tersimpan di tab Laporan agar data yang sama langsung dimuat kembali ke layar Simulasi.
-- Mengatasi lag, patah-patah, dan freeze kamera KopnusCam pada jepretan pertama di cahaya terang dengan pemanasan awal detektor wajah di latar belakang, mode tangkap latensi rendah, caching font stempel, pengamanan double-tap, dan optimasi resolusi pemrosesan beauty 2K.
-
+- Menghapus tombol pengaturan di sudut kanan atas halaman KopnusForm agar seluruh pengaturan terpusat di tab Setelan utama.
+- Kartu Kontak Pembuat Aplikasi di Setelan kini interaktif: klik nomor WA langsung membuka WhatsApp (dengan cadangan telepon), klik email langsung membuka aplikasi email, serta dilengkapi animasi gelombang modern yang rapi di bagian bawah dalam kartu putih.
+- Menambahkan suara sambutan Bahasa Indonesia (prioritas suara wanita) otomatis setelah AO berhasil login, menyesuaikan nama panggilan dari username (contoh: cendra070 → "Selamat datang, Cendra").

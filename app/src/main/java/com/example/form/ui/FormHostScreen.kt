@@ -168,12 +168,8 @@ fun FormHostScreen(
                             onSubScreenChange(FormSubScreen.PREVIEW)
                         }
                     },
-                    onOpenSettings = {
-                        if (onOpenCentralSettings != null) {
-                            onOpenCentralSettings()
-                        } else {
-                            onSubScreenChange(FormSubScreen.SETTINGS)
-                        }
+                    onOpenSettings = if (onOpenCentralSettings != null) null else {
+                        { onSubScreenChange(FormSubScreen.SETTINGS) }
                     }
                 )
                 FormSubScreen.SETTINGS -> SettingsScreen(

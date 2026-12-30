@@ -22,12 +22,18 @@ import com.example.domain.KtpScanResult
 import com.example.domain.LivePreview
 import com.example.domain.LoanCalculator
 import com.example.domain.LoanFormState
+import com.example.domain.LoanFormulaConfig
+import com.example.domain.LoanProgram
 import com.example.domain.LocalAccountInfo
+import com.example.domain.PensionInstitution
 import com.example.domain.PensionType
+import com.example.domain.ProductTier
+import com.example.domain.RateMode
 import com.example.domain.SavedSimulation
 import com.example.domain.SimulationResult
 import com.example.domain.SimulationToFormMapper
 import com.example.domain.TenorScenario
+import java.util.Locale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -102,6 +108,9 @@ class AppViewModel(
     val adminRatePercent: StateFlow<Double> = prefsRepo.adminRatePercentFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_ADMIN_RATE_PERCENT)
 
+    val formulaConfig: StateFlow<LoanFormulaConfig> = prefsRepo.loanFormulaConfigFlow
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LoanFormulaConfig.DEFAULT)
+
     val aoProfile: StateFlow<AoProfile> = prefsRepo.aoProfileFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AoProfile())
 
@@ -120,22 +129,27 @@ class AppViewModel(
 
     val currentRule: StateFlow<InsuranceRule?> = combine(
         _uiState,
-        insuranceTables
-    ) { state, tables ->
+        insuranceTables,
+        formulaConfig
+    ) { state, tables, config ->
         if (state.form.birthDateIso.isBlank()) null
         else LoanCalculator.getInsuranceRule(
             type = state.form.pensionType,
             birthIso = state.form.birthDateIso,
             referenceIso = state.form.printDateIso.ifBlank { LoanCalculator.todayIso() },
-            tables = tables
+            tables = tables,
+            config = config,
+            preferredTier = state.form.selectedTier,
+            institution = state.form.pensionInstitution
         )
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), null)
 
     val livePreview: StateFlow<LivePreview> = combine(
         _uiState,
-        insuranceTables
-    ) { state, tables ->
-        LoanCalculator.computeLivePreview(state.form, tables)
+        insuranceTables,
+        formulaConfig
+    ) { state, tables, config ->
+        LoanCalculator.computeLivePreview(state.form, tables, config)
     }.stateIn(
         viewModelScope,
         SharingStarted.WhileSubscribed(5000),
@@ -179,6 +193,14 @@ class AppViewModel(
                 }
             }
         }
+        viewModelScope.launch {
+            prefsRepo.loanFormulaConfigFlow.collect { config ->
+                _uiState.update { state ->
+                    val synced = syncRateFromConfig(state.form, config)
+                    if (synced != state.form) state.copy(form = synced) else state
+                }
+            }
+        }
     }
 
     fun selectTab(tab: AppTab) {
@@ -186,9 +208,12 @@ class AppViewModel(
     }
 
     fun updateForm(transform: (LoanFormState) -> LoanFormState) {
+        val config = formulaConfig.value
         _uiState.update { state ->
+            val rawNext = transform(state.form)
+            val synced = syncRateFromConfig(rawNext, config)
             state.copy(
-                form = transform(state.form),
+                form = synced,
                 latestResult = null
             )
         }
@@ -196,6 +221,62 @@ class AppViewModel(
 
     fun setPensionType(type: PensionType) {
         updateForm { it.copy(pensionType = type) }
+    }
+
+    fun setPensionInstitution(institution: PensionInstitution) {
+        updateForm { it.copy(pensionInstitution = institution) }
+    }
+
+    fun setLoanProgram(program: LoanProgram) {
+        val config = formulaConfig.value
+        val activeTier = resolveActiveTier(_uiState.value.form, config)
+        if (!config.isProgramAvailable(program, activeTier)) {
+            emitMessage("Program ${program.label} tidak tersedia untuk tier ${activeTier.label}.")
+            return
+        }
+        updateForm { it.copy(loanProgram = program) }
+    }
+
+    fun setProductTier(tier: ProductTier?) {
+        updateForm { current ->
+            val adjustedProgram = if (tier == ProductTier.PLATINUM_PLUS && current.loanProgram == LoanProgram.MIKRO) {
+                LoanProgram.NEW
+            } else {
+                current.loanProgram
+            }
+            current.copy(selectedTier = tier, loanProgram = adjustedProgram)
+        }
+    }
+
+    fun setRateMode(mode: RateMode) {
+        val config = formulaConfig.value
+        _uiState.update { state ->
+            val nextForm = when (mode) {
+                RateMode.TABLE -> syncRateFromConfig(state.form.copy(rateMode = RateMode.TABLE), config)
+                RateMode.PROMO -> {
+                    val prefillRate = if (state.form.rateMode == RateMode.TABLE && config.promoEnabled) {
+                        formatTableRate(config.promoRatePercent)
+                    } else {
+                        state.form.ratePercentText
+                    }
+                    state.form.copy(rateMode = RateMode.PROMO, ratePercentText = prefillRate)
+                }
+            }
+            state.copy(form = nextForm, latestResult = null)
+        }
+    }
+
+    fun applyPromoRate() {
+        val config = formulaConfig.value
+        _uiState.update { state ->
+            state.copy(
+                form = state.form.copy(
+                    rateMode = RateMode.PROMO,
+                    ratePercentText = formatTableRate(config.promoRatePercent)
+                ),
+                latestResult = null
+            )
+        }
     }
 
     fun setInputMode(mode: InputMode) {
@@ -221,7 +302,7 @@ class AppViewModel(
 
     fun calculateSimulation() {
         val state = _uiState.value
-        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value, formulaConfig.value)) {
             is CalculationOutcome.Success -> {
                 _uiState.update {
                     it.copy(
@@ -274,14 +355,17 @@ class AppViewModel(
 
     fun confirmResetForm() {
         val aoName = aoProfile.value.name
+        val config = formulaConfig.value
         _uiState.update {
+            val fresh = LoanFormState(
+                officerName = aoName,
+                printDateIso = LoanCalculator.todayIso(),
+                stampDigits = config.defaultStampAmount.toString()
+            )
             it.copy(
                 showResetConfirm = false,
                 latestResult = null,
-                form = LoanFormState(
-                    officerName = aoName,
-                    printDateIso = LoanCalculator.todayIso()
-                )
+                form = syncRateFromConfig(fresh, config)
             )
         }
         emitMessage("Formulir dikosongkan.")
@@ -311,6 +395,31 @@ class AppViewModel(
         emitMessage("Simulasi ${saved.result.customerName.ifBlank { "tersimpan" }} dibuka.")
     }
 
+    fun recalculateCurrentSimulation() {
+        val config = formulaConfig.value
+        _uiState.update { state ->
+            state.copy(
+                form = syncRateFromConfig(state.form, config),
+                latestResult = null,
+                activeTab = AppTab.CALCULATOR
+            )
+        }
+        emitMessage("Data dimuat kembali ke Simulasi. Silakan hitung ulang atau sesuaikan.")
+    }
+
+    fun recalculateSavedSimulation(saved: SavedSimulation) {
+        val config = formulaConfig.value
+        _uiState.update { state ->
+            state.copy(
+                form = syncRateFromConfig(saved.form, config),
+                latestResult = null,
+                activeTab = AppTab.CALCULATOR
+            )
+        }
+        val name = saved.result.customerName.ifBlank { "tersimpan" }
+        emitMessage("Data $name dimuat ke Simulasi untuk hitung ulang.")
+    }
+
     fun deleteSavedSimulation(id: Long) {
         viewModelScope.launch {
             loanRepo.deleteSimulation(id)
@@ -331,6 +440,33 @@ class AppViewModel(
             prefsRepo.saveAdminRatePercent(ratePercent)
             _uiState.update { it.copy(latestResult = null) }
             emitMessage("Biaya administrasi diatur ke ${LoanCalculator.formatAdminRate(ratePercent)}%.")
+        }
+    }
+
+    fun saveFormulaConfig(config: LoanFormulaConfig) {
+        viewModelScope.launch {
+            prefsRepo.saveLoanFormulaConfig(config)
+            _uiState.update { state ->
+                state.copy(
+                    form = syncRateFromConfig(state.form, config),
+                    latestResult = null
+                )
+            }
+            emitMessage("Pengaturan rumus & tabel bunga disimpan.")
+        }
+    }
+
+    fun resetFormulaConfig() {
+        viewModelScope.launch {
+            prefsRepo.resetLoanFormulaConfig()
+            val defaults = LoanFormulaConfig.DEFAULT
+            _uiState.update { state ->
+                state.copy(
+                    form = syncRateFromConfig(state.form, defaults),
+                    latestResult = null
+                )
+            }
+            emitMessage("Pengaturan rumus dikembalikan ke standar Kopnuspos.")
         }
     }
 
@@ -355,7 +491,7 @@ class AppViewModel(
             emitMessage("Isi bunga per bulan (%) dengan benar.")
             return
         }
-        val maxPlafond = LoanCalculator.calculateMaxPlafond(salary, tenor, interestRate)
+        val maxPlafond = LoanCalculator.calculateMaxPlafond(salary, tenor, interestRate, formulaConfig.value.maxDsrRatio)
         if (maxPlafond == null) {
             emitMessage("Plafond maksimal tidak dapat dihitung dengan nilai saat ini.")
             return
@@ -369,7 +505,8 @@ class AppViewModel(
         val scenarios = LoanCalculator.generateTenorScenarios(
             form = state.form,
             tables = insuranceTables.value,
-            adminRatePercent = adminRatePercent.value
+            adminRatePercent = adminRatePercent.value,
+            config = formulaConfig.value
         )
         if (scenarios.isEmpty()) {
             _uiState.update {
@@ -643,7 +780,7 @@ class AppViewModel(
 
     fun calculateAndPreviewPdf() {
         val state = _uiState.value
-        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value, formulaConfig.value)) {
             is CalculationOutcome.Success -> {
                 _uiState.update {
                     it.copy(
@@ -679,7 +816,7 @@ class AppViewModel(
 
     fun calculateAndPrintPdf(context: Context) {
         val state = _uiState.value
-        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value)) {
+        when (val outcome = LoanCalculator.calculate(state.form, insuranceTables.value, adminRatePercent.value, formulaConfig.value)) {
             is CalculationOutcome.Success -> {
                 _uiState.update { it.copy(latestResult = outcome.result) }
                 printSimulationPdf(context, outcome.result)
@@ -835,16 +972,18 @@ class AppViewModel(
 
     fun applyKtpResult(name: String, birthDateIso: String) {
         val currentScan = _uiState.value.ktpReviewResult
+        val config = formulaConfig.value
         _uiState.update { state ->
+            val updatedForm = state.form.copy(
+                customerName = if (name.isNotBlank()) name else state.form.customerName,
+                birthDateIso = if (birthDateIso.isNotBlank()) birthDateIso else state.form.birthDateIso
+            )
             state.copy(
                 ktpReviewResult = null,
                 latestResult = null,
                 lastKtpNik = currentScan?.nik ?: state.lastKtpNik,
                 lastKtpName = if (name.isNotBlank()) name else state.lastKtpName,
-                form = state.form.copy(
-                    customerName = if (name.isNotBlank()) name else state.form.customerName,
-                    birthDateIso = if (birthDateIso.isNotBlank()) birthDateIso else state.form.birthDateIso
-                )
+                form = syncRateFromConfig(updatedForm, config)
             )
         }
         emitMessage("Data e-KTP berhasil diisi ke formulir.")
@@ -1104,6 +1243,45 @@ class AppViewModel(
             }
         }
     }
+
+    private fun resolveActiveTier(form: LoanFormState, config: LoanFormulaConfig): ProductTier {
+        if (form.birthDateIso.isBlank()) return form.selectedTier ?: ProductTier.REGULAR
+        val refDate = form.printDateIso.ifBlank { LoanCalculator.todayIso() }
+        val age = LoanCalculator.calculateAge(form.birthDateIso, refDate)
+            ?: return form.selectedTier ?: ProductTier.REGULAR
+        return config.resolveTier(form.pensionType, age.years, form.selectedTier, age.months, form.pensionInstitution)
+    }
+
+    private fun syncRateFromConfig(form: LoanFormState, config: LoanFormulaConfig): LoanFormState {
+        val refDate = form.printDateIso.ifBlank { LoanCalculator.todayIso() }
+        val age = if (form.birthDateIso.isNotBlank()) LoanCalculator.calculateAge(form.birthDateIso, refDate) else null
+        val cleanedSelectedTier = if (age != null && form.selectedTier != null) {
+            val eligible = config.eligibleTiers(form.pensionType, age.years, age.months, form.pensionInstitution)
+            if (form.selectedTier in eligible) form.selectedTier else null
+        } else {
+            form.selectedTier
+        }
+        val activeTier = if (age != null) {
+            config.resolveTier(form.pensionType, age.years, cleanedSelectedTier, age.months, form.pensionInstitution)
+        } else {
+            cleanedSelectedTier ?: ProductTier.REGULAR
+        }
+        val resolvedProgram = if (!config.isProgramAvailable(form.loanProgram, activeTier)) {
+            LoanProgram.NEW
+        } else {
+            form.loanProgram
+        }
+        val baseForm = form.copy(
+            selectedTier = cleanedSelectedTier,
+            loanProgram = resolvedProgram
+        )
+        if (baseForm.rateMode != RateMode.TABLE) return baseForm
+        val tableRate = config.resolveRatePercent(baseForm.pensionType, baseForm.loanProgram, activeTier)
+            ?: return baseForm
+        return baseForm.copy(ratePercentText = formatTableRate(tableRate))
+    }
+
+    private fun formatTableRate(rate: Double): String = String.format(Locale.US, "%.2f", rate)
 
     private fun emitMessage(message: String) {
         _snackbar.tryEmit(message)

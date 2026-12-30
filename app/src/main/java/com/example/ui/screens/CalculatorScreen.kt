@@ -35,6 +35,7 @@ import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.CompareArrows
 import androidx.compose.material.icons.rounded.DocumentScanner
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.LocalOffer
 import androidx.compose.material.icons.rounded.PhotoCamera
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Print
@@ -49,6 +50,8 @@ import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.ExposedDropdownMenuBox
 import androidx.compose.material3.ExposedDropdownMenuDefaults
+import androidx.compose.material3.FilterChip
+import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
@@ -81,7 +84,12 @@ import com.example.domain.InsuranceRule
 import com.example.domain.LivePreview
 import com.example.domain.LoanCalculator
 import com.example.domain.LoanFormState
+import com.example.domain.LoanFormulaConfig
+import com.example.domain.LoanProgram
+import com.example.domain.PensionInstitution
 import com.example.domain.PensionType
+import com.example.domain.ProductTier
+import com.example.domain.RateMode
 import com.example.ui.components.DatePickerField
 import com.example.ui.components.MoneyInputField
 import com.example.ui.components.SectionHeader
@@ -104,12 +112,18 @@ fun CalculatorScreen(
     rule: InsuranceRule?,
     livePreview: LivePreview,
     adminRatePercent: Double,
+    formulaConfig: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
     isScanningKtp: Boolean,
     onOpenKtpCamera: () -> Unit,
     onCameraPermissionDenied: () -> Unit,
     onScanKtpUri: (Uri, File?) -> Unit,
     onUpdateForm: ((LoanFormState) -> LoanFormState) -> Unit,
     onPensionTypeChange: (PensionType) -> Unit,
+    onPensionInstitutionChange: (PensionInstitution) -> Unit = {},
+    onLoanProgramChange: (LoanProgram) -> Unit = {},
+    onProductTierChange: (ProductTier?) -> Unit = {},
+    onRateModeChange: (RateMode) -> Unit = {},
+    onApplyPromoRate: () -> Unit = {},
     onInputModeChange: (InputMode) -> Unit,
     onBlockModeChange: (BlockMode) -> Unit,
     onCalculateMaxPlafond: () -> Unit,
@@ -164,7 +178,8 @@ fun CalculatorScreen(
                     form = form,
                     rule = rule,
                     livePreview = livePreview,
-                    adminRatePercent = adminRatePercent
+                    adminRatePercent = adminRatePercent,
+                    maxDsrPercent = formulaConfig.maxDsrPercent
                 )
             }
 
@@ -218,6 +233,70 @@ fun CalculatorScreen(
                                 onSelect = { idx -> onPensionTypeChange(PensionType.entries[idx]) },
                                 testTagPrefix = "pension_type"
                             )
+                        }
+
+                        AnimatedVisibility(visible = form.pensionType == PensionType.SENDIRI) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text(
+                                    text = "Pengelola Pensiun",
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                SegmentedChoiceRow(
+                                    options = PensionInstitution.entries.map {
+                                        val minY = formulaConfig.effectiveMinEntryYears(PensionType.SENDIRI, ProductTier.REGULAR, it)
+                                        "${it.label} (min $minY thn)"
+                                    },
+                                    selectedIndex = PensionInstitution.entries.indexOf(form.pensionInstitution),
+                                    onSelect = { idx -> onPensionInstitutionChange(PensionInstitution.entries[idx]) },
+                                    testTagPrefix = "pension_institution"
+                                )
+                            }
+                        }
+
+                        val activeTierForProgram = rule?.productTier ?: form.selectedTier ?: ProductTier.REGULAR
+                        Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                            Text(
+                                text = "Program Pinjaman",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                LoanProgram.entries.forEach { program ->
+                                    val available = formulaConfig.isProgramAvailable(program, activeTierForProgram)
+                                    val selected = form.loanProgram == program
+                                    FilterChip(
+                                        selected = selected,
+                                        enabled = available,
+                                        onClick = { onLoanProgramChange(program) },
+                                        label = {
+                                            Text(
+                                                text = program.label,
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
+                                                maxLines = 1
+                                            )
+                                        },
+                                        colors = FilterChipDefaults.filterChipColors(
+                                            selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                            selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                        ),
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .testTag("loan_program_${program.key}")
+                                    )
+                                }
+                            }
+                            if (!formulaConfig.isProgramAvailable(LoanProgram.MIKRO, activeTierForProgram)) {
+                                Text(
+                                    text = "Program Mikro tidak tersedia untuk tier Platinum Plus.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
                         }
 
                         // Offline ML Kit e-KTP Scan Card
@@ -472,31 +551,51 @@ fun CalculatorScreen(
                                         modifier = Modifier.padding(12.dp),
                                         verticalArrangement = Arrangement.spacedBy(4.dp)
                                     ) {
+                                        val isHighlightTier = rule.productTier != ProductTier.REGULAR
+                                        val textColor = if (isHighlightTier) KopPlatinum else MaterialTheme.colorScheme.onSecondaryContainer
                                         Row(
+                                            modifier = Modifier.fillMaxWidth(),
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                            horizontalArrangement = Arrangement.SpaceBetween
                                         ) {
-                                            Icon(
-                                                imageVector = if (rule.isPlatinumPlus) Icons.Rounded.Verified else Icons.Rounded.AutoAwesome,
-                                                contentDescription = null,
-                                                tint = if (rule.isPlatinumPlus) KopPlatinum else MaterialTheme.colorScheme.onSecondaryContainer,
-                                                modifier = Modifier.size(18.dp)
-                                            )
-                                            Text(
-                                                text = if (rule.isPlatinumPlus) "PROGRAM PLATINUM PLUS (77–83 THN)" else rule.group.label.uppercase(),
-                                                style = MaterialTheme.typography.labelMedium,
-                                                fontWeight = FontWeight.ExtraBold,
-                                                color = if (rule.isPlatinumPlus) KopPlatinum else MaterialTheme.colorScheme.onSecondaryContainer
-                                            )
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                                                modifier = Modifier.weight(1f)
+                                            ) {
+                                                Icon(
+                                                    imageVector = if (isHighlightTier) Icons.Rounded.Verified else Icons.Rounded.AutoAwesome,
+                                                    contentDescription = null,
+                                                    tint = textColor,
+                                                    modifier = Modifier.size(18.dp)
+                                                )
+                                                Text(
+                                                    text = "${rule.productTier.label.uppercase()} • ${rule.group.label.uppercase()}",
+                                                    style = MaterialTheme.typography.labelMedium,
+                                                    fontWeight = FontWeight.ExtraBold,
+                                                    color = textColor
+                                                )
+                                            }
+                                            Surface(
+                                                color = textColor.copy(alpha = 0.14f),
+                                                shape = RoundedCornerShape(6.dp)
+                                            ) {
+                                                Text(
+                                                    text = rule.productTier.label.uppercase(),
+                                                    style = MaterialTheme.typography.labelSmall,
+                                                    fontWeight = FontWeight.Bold,
+                                                    color = textColor,
+                                                    modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
+                                                )
+                                            }
                                         }
-                                        val textColor = if (rule.isPlatinumPlus) KopPlatinum else MaterialTheme.colorScheme.onSecondaryContainer
                                         Text(
                                             text = "Batas usia akhir: ${rule.targetAge} thn • Usia pembulatan: ${rule.roundedAge} thn",
                                             style = MaterialTheme.typography.bodySmall,
                                             color = textColor
                                         )
                                         Text(
-                                            text = "Tenor dasar: ${rule.baseMaxTenor} bln → Maks. transaksi: ${rule.baseMaxTenor} − 3 = ${rule.transactionMaxTenor} bln",
+                                            text = "Tenor dasar: ${rule.baseMaxTenor} bln → Maks. transaksi: ${rule.baseMaxTenor} − ${rule.bufferMonths} = ${rule.transactionMaxTenor} bln",
                                             style = MaterialTheme.typography.bodySmall,
                                             fontWeight = FontWeight.SemiBold,
                                             color = textColor
@@ -508,9 +607,48 @@ fun CalculatorScreen(
                                             fontWeight = FontWeight.Bold,
                                             color = textColor
                                         )
+                                        if (rule.eligibleTiers.size > 1) {
+                                            Spacer(Modifier.height(4.dp))
+                                            Text(
+                                                text = "Usia masuk beririsan — pilih skema tier:",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                fontWeight = FontWeight.SemiBold,
+                                                color = textColor
+                                            )
+                                            Row(
+                                                modifier = Modifier.fillMaxWidth(),
+                                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            ) {
+                                                val pensionRules = formulaConfig.rulesFor(form.pensionType)
+                                                rule.eligibleTiers.forEach { tier ->
+                                                    val tRule = pensionRules.ruleFor(tier)
+                                                    val totalM = tRule.targetAgeYears * 12 - tRule.bufferMonths
+                                                    val maxLabel = if (tRule.bufferMonths > 0) {
+                                                        "${totalM / 12} thn ${totalM % 12} bln"
+                                                    } else {
+                                                        "${tRule.targetAgeYears} thn"
+                                                    }
+                                                    val selected = rule.productTier == tier
+                                                    FilterChip(
+                                                        selected = selected,
+                                                        onClick = { onProductTierChange(tier) },
+                                                        label = {
+                                                            Text(
+                                                                text = "${tier.label} ($maxLabel)",
+                                                                style = MaterialTheme.typography.labelSmall,
+                                                                maxLines = 1
+                                                            )
+                                                        },
+                                                        modifier = Modifier
+                                                            .weight(1f)
+                                                            .testTag("tier_choice_${tier.key}")
+                                                    )
+                                                }
+                                            }
+                                        }
                                         if (form.pensionType == PensionType.DUDA) {
                                             Text(
-                                                text = "Catatan: Pensiun Duda dibatasi usia akhir 75 tahun.",
+                                                text = "Catatan: Pensiun Duda ${rule.productTier.label} dibatasi usia akhir ${rule.targetAge} tahun.",
                                                 style = MaterialTheme.typography.labelSmall,
                                                 color = textColor
                                             )
@@ -521,10 +659,19 @@ fun CalculatorScreen(
                                 Surface(
                                     color = MaterialTheme.colorScheme.errorContainer,
                                     shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier.fillMaxWidth()
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("age_validation_error_banner")
                                 ) {
+                                    val errorMessage = ageBreakdown?.let {
+                                        formulaConfig.entryAgeValidationMessage(
+                                            type = form.pensionType,
+                                            age = it,
+                                            institution = form.pensionInstitution
+                                        )
+                                    } ?: "Usia atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi."
                                     Text(
-                                        text = "Usia atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi.",
+                                        text = errorMessage,
                                         style = MaterialTheme.typography.bodySmall,
                                         color = MaterialTheme.colorScheme.onErrorContainer,
                                         modifier = Modifier.padding(12.dp)
@@ -600,7 +747,7 @@ fun CalculatorScreen(
                         SectionHeader(
                             stepNumber = "3",
                             title = "Nominal Pinjaman & Potongan",
-                            subtitle = "Biaya administrasi ${LoanCalculator.formatAdminRate(adminRatePercent)}% dari plafond (bunga flat)"
+                            subtitle = "Admin ${LoanCalculator.formatAdminRate(adminRatePercent)}% • Maks DSR ${LoanCalculator.formatAdminRate(formulaConfig.maxDsrPercent)}% (bunga flat)"
                         )
 
                         MoneyInputField(
@@ -669,40 +816,109 @@ fun CalculatorScreen(
                             }
                         }
 
-                        OutlinedTextField(
-                            value = form.ratePercentText,
-                            onValueChange = { v -> onUpdateForm { it.copy(ratePercentText = v) } },
-                            label = { Text("Bunga per bulan (%)") },
-                            suffix = { Text("%") },
-                            singleLine = true,
-                            textStyle = MaterialTheme.typography.bodyLarge.copy(
-                                fontFamily = JetBrainsMono,
-                                fontWeight = FontWeight.SemiBold
-                            ),
-                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .testTag("interest_rate_input")
-                        )
+                        val activeTierForRate = rule?.productTier ?: form.selectedTier ?: ProductTier.REGULAR
+                        val isTableRate = form.rateMode == RateMode.TABLE
+                        Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Text(
+                                text = "Sumber Suku Bunga",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = MaterialTheme.colorScheme.onSurfaceVariant
+                            )
+                            SegmentedChoiceRow(
+                                options = RateMode.entries.map { it.label },
+                                selectedIndex = RateMode.entries.indexOf(form.rateMode),
+                                onSelect = { idx -> onRateModeChange(RateMode.entries[idx]) },
+                                testTagPrefix = "rate_mode"
+                            )
+                            if (formulaConfig.promoEnabled) {
+                                val promoFormatted = LoanCalculator.formatAdminRate(formulaConfig.promoRatePercent)
+                                FilterChip(
+                                    selected = form.rateMode == RateMode.PROMO &&
+                                        LoanCalculator.parsePercent(form.ratePercentText) == formulaConfig.promoRatePercent,
+                                    onClick = onApplyPromoRate,
+                                    leadingIcon = {
+                                        Icon(
+                                            imageVector = Icons.Rounded.LocalOffer,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(16.dp)
+                                        )
+                                    },
+                                    label = {
+                                        Text(
+                                            text = "Pakai ${formulaConfig.promoLabel} ($promoFormatted%)",
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1
+                                        )
+                                    },
+                                    colors = FilterChipDefaults.filterChipColors(
+                                        selectedContainerColor = MaterialTheme.colorScheme.secondaryContainer,
+                                        selectedLabelColor = MaterialTheme.colorScheme.onSecondaryContainer
+                                    ),
+                                    modifier = Modifier.testTag("apply_promo_rate_chip")
+                                )
+                            }
+                            OutlinedTextField(
+                                value = form.ratePercentText,
+                                onValueChange = { v ->
+                                    if (!isTableRate) onUpdateForm { it.copy(ratePercentText = v) }
+                                },
+                                readOnly = isTableRate,
+                                label = { Text("Bunga per bulan (%)") },
+                                suffix = { Text("%") },
+                                supportingText = {
+                                    Text(
+                                        if (isTableRate) {
+                                            "Otomatis tabel: ${form.pensionType.shortLabel} • ${form.loanProgram.label} • ${activeTierForRate.label}"
+                                        } else {
+                                            "Mode promo/manual — angka bunga bisa diubah bebas."
+                                        }
+                                    )
+                                },
+                                singleLine = true,
+                                textStyle = MaterialTheme.typography.bodyLarge.copy(
+                                    fontFamily = JetBrainsMono,
+                                    fontWeight = FontWeight.SemiBold
+                                ),
+                                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                                shape = RoundedCornerShape(12.dp),
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .testTag("interest_rate_input")
+                            )
+                        }
 
-                        MoneyInputField(
-                            label = "Take Over (Rp)",
-                            digits = form.takeoverDigits,
-                            onDigitsChange = { d -> onUpdateForm { it.copy(takeoverDigits = d) } },
-                            placeholder = "Rp. 0 (opsional)",
-                            testTag = "takeover_input"
-                        )
+                        val highlightTakeover = form.loanProgram == LoanProgram.TAKE_OVER || form.loanProgram == LoanProgram.TOP_UP
+                        Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                            MoneyInputField(
+                                label = if (highlightTakeover) "Take Over / Pelunasan (Rp)" else "Take Over (Rp)",
+                                digits = form.takeoverDigits,
+                                onDigitsChange = { d -> onUpdateForm { it.copy(takeoverDigits = d) } },
+                                placeholder = if (highlightTakeover) "Masukkan nominal pelunasan" else "Rp. 0 (opsional)",
+                                testTag = "takeover_input"
+                            )
+                            if (highlightTakeover) {
+                                Text(
+                                    text = "Disarankan diisi untuk pelunasan pada program ${form.loanProgram.label}.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.secondary,
+                                    modifier = Modifier.padding(start = 4.dp)
+                                )
+                            }
+                        }
 
                         ExposedDropdownMenuBox(
                             expanded = blockExpanded,
                             onExpandedChange = { blockExpanded = !blockExpanded }
                         ) {
                             OutlinedTextField(
-                                value = form.blockMode?.label ?: "Pilih mode blokir",
+                                value = if (form.blockMode == BlockMode.AUTO) {
+                                    "Otomatis: Angsuran aktual × ${formulaConfig.defaultBlockMonths}"
+                                } else {
+                                    form.blockMode?.label ?: "Pilih mode blokir"
+                                },
                                 onValueChange = {},
                                 readOnly = true,
-                                label = { Text("Blokir 3× Angsuran") },
+                                label = { Text("Blokir ${formulaConfig.defaultBlockMonths}× Angsuran") },
                                 trailingIcon = { ExposedDropdownMenuDefaults.TrailingIcon(expanded = blockExpanded) },
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier
@@ -824,7 +1040,7 @@ fun CalculatorScreen(
                                     color = fgColor
                                 )
                                 Text(
-                                    text = "Rasio: ${"%.1f".format(livePreview.dsrRatio * 100f)}% (maks 95%)",
+                                    text = "Rasio: ${"%.1f".format(livePreview.dsrRatio * 100f)}% (maks ${LoanCalculator.formatAdminRate(formulaConfig.maxDsrPercent)}%)",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
                                     color = fgColor
@@ -911,7 +1127,8 @@ private fun ExecutiveHeroSummaryCard(
     form: LoanFormState,
     rule: InsuranceRule?,
     livePreview: LivePreview,
-    adminRatePercent: Double
+    adminRatePercent: Double,
+    maxDsrPercent: Double = 95.0
 ) {
     val activeTenor = if (form.inputMode == InputMode.AUTO) {
         rule?.transactionMaxTenor
@@ -968,11 +1185,12 @@ private fun ExecutiveHeroSummaryCard(
                         fontWeight = FontWeight.Bold,
                         color = Color.White.copy(alpha = 0.72f)
                     )
+                    val dsrLabel = LoanCalculator.formatAdminRate(maxDsrPercent)
                     val statusText = when {
                         rule?.isPlatinumPlus == true && !isOver -> "PLATINUM PLUS"
                         !isReady -> "SIAP HITUNG"
-                        isOver -> "MELEBIHI 95%"
-                        else -> "AMAN • DSR ≤ 95%"
+                        isOver -> "MELEBIHI $dsrLabel%"
+                        else -> "AMAN • DSR ≤ $dsrLabel%"
                     }
                     val statusBg = when {
                         rule?.isPlatinumPlus == true && !isOver -> KopGold.copy(alpha = 0.25f)
@@ -1035,7 +1253,7 @@ private fun ExecutiveHeroSummaryCard(
                             color = Color.White.copy(alpha = 0.68f)
                         )
                         Text(
-                            text = if (livePreview.dsrRatio != null) "Rasio ${"%.1f".format(livePreview.dsrRatio * 100f)}%" else "Maks. 95% Gaji",
+                            text = if (livePreview.dsrRatio != null) "Rasio ${"%.1f".format(livePreview.dsrRatio * 100f)}%" else "Maks. ${LoanCalculator.formatAdminRate(maxDsrPercent)}% Gaji",
                             style = MaterialTheme.typography.labelSmall,
                             fontFamily = JetBrainsMono,
                             fontWeight = FontWeight.Bold,

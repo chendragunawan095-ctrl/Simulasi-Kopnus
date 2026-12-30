@@ -107,7 +107,7 @@ fun HomeScreen(
     onOpenIdCardMerge: () -> Unit,
     onChecklistItemClick: (ChecklistDocItem) -> Unit,
     onImportGallery: () -> Unit,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     onOpenDocument: (ScannedDocument) -> Unit,
     onShareDocument: (ScannedDocument) -> Unit,
     onShareMultiple: (List<ScannedDocument>) -> Unit,

@@ -28,6 +28,7 @@ import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Description
 import androidx.compose.material.icons.rounded.Edit
 import androidx.compose.material.icons.rounded.Print
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Search
 import androidx.compose.material.icons.rounded.Share
 import androidx.compose.material.icons.rounded.Visibility
@@ -123,6 +124,8 @@ fun ReportScreen(
     onSharePdf: () -> Unit,
     onShareWhatsApp: () -> Unit,
     onContinueToForm: () -> Unit = {},
+    onRecalculateCurrent: () -> Unit = {},
+    onRecalculateSaved: (SavedSimulation) -> Unit = {},
     onDeleteSimulation: (Long) -> Unit = {},
     onPreviewFormPdf: (LoanApplicationDoc) -> Unit = {},
     onPrintFormPdf: (LoanApplicationDoc) -> Unit = {},
@@ -178,7 +181,8 @@ fun ReportScreen(
                         onSaveToList = onSave,
                         onSharePdf = onSharePdf,
                         onShareWhatsApp = onShareWhatsApp,
-                        onContinueToForm = onContinueToForm
+                        onContinueToForm = onContinueToForm,
+                        onRecalculate = onRecalculateCurrent
                     )
                 }
             }
@@ -304,6 +308,7 @@ fun ReportScreen(
                                 isExportingPdf = isExportingPdf,
                                 onPreviewPdf = { onPreviewSimulationPdf(item.saved.result) },
                                 onPrintPdf = { onPrintSimulationPdf(item.saved.result) },
+                                onRecalculate = { onRecalculateSaved(item.saved) },
                                 onDelete = { pendingDeleteSim = item.saved }
                             )
                         }
@@ -387,7 +392,8 @@ private fun ActiveSimulationReportCard(
     onSaveToList: () -> Unit,
     onSharePdf: () -> Unit,
     onShareWhatsApp: () -> Unit,
-    onContinueToForm: () -> Unit
+    onContinueToForm: () -> Unit,
+    onRecalculate: () -> Unit
 ) {
     Surface(
         shape = RoundedCornerShape(20.dp),
@@ -530,6 +536,24 @@ private fun ActiveSimulationReportCard(
                     Text("Formulir", maxLines = 1)
                 }
             }
+
+            OutlinedButton(
+                onClick = onRecalculate,
+                border = BorderStroke(1.dp, Color.White.copy(alpha = 0.6f)),
+                colors = ButtonDefaults.outlinedButtonColors(
+                    containerColor = Color.White.copy(alpha = 0.12f),
+                    contentColor = Color.White
+                ),
+                shape = RoundedCornerShape(10.dp),
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(48.dp)
+                    .testTag("active_sim_recalculate_button")
+            ) {
+                Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text("Hitung Ulang dengan Data Sama", fontWeight = FontWeight.SemiBold, maxLines = 1)
+            }
         }
     }
 }
@@ -541,6 +565,7 @@ private fun SavedSimulationReportCard(
     isExportingPdf: Boolean,
     onPreviewPdf: () -> Unit,
     onPrintPdf: () -> Unit,
+    onRecalculate: () -> Unit,
     onDelete: () -> Unit
 ) {
     val res = saved.result
@@ -692,6 +717,20 @@ private fun SavedSimulationReportCard(
                             tint = MaterialTheme.colorScheme.error
                         )
                     }
+                }
+                OutlinedButton(
+                    onClick = onRecalculate,
+                    shape = RoundedCornerShape(10.dp),
+                    border = BorderStroke(1.dp, KopOrange.copy(alpha = 0.65f)),
+                    colors = ButtonDefaults.outlinedButtonColors(contentColor = KopOrange),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(48.dp)
+                        .testTag("report_sim_recalculate_${saved.id}")
+                ) {
+                    Icon(Icons.Rounded.Refresh, contentDescription = null, modifier = Modifier.size(18.dp))
+                    Spacer(Modifier.width(6.dp))
+                    Text("Hitung Ulang", fontWeight = FontWeight.SemiBold, maxLines = 1)
                 }
             }
         }

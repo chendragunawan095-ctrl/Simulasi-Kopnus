@@ -10,6 +10,7 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.AoProfile
 import com.example.domain.DEFAULT_ADMIN_RATE_PERCENT
+import com.example.domain.LoanFormulaConfig
 import com.example.domain.LocalAccountInfo
 import com.example.form.util.SignatureSizeHelper
 import android.os.Build
@@ -30,6 +31,7 @@ class PreferencesRepository(private val context: Context) {
     private object Keys {
         val DARK_MODE = booleanPreferencesKey("dark_mode")
         val ADMIN_RATE_PERCENT = doublePreferencesKey("admin_rate_percent")
+        val LOAN_FORMULA_CONFIG_JSON = stringPreferencesKey("loan_formula_config_json")
         val AO_NAME = stringPreferencesKey("ao_name")
         val AO_PHONE = stringPreferencesKey("ao_phone")
         val AO_ROLE = stringPreferencesKey("ao_role")
@@ -49,6 +51,10 @@ class PreferencesRepository(private val context: Context) {
 
     val adminRatePercentFlow: Flow<Double> = context.dataStore.data.map {
         it[Keys.ADMIN_RATE_PERCENT] ?: DEFAULT_ADMIN_RATE_PERCENT
+    }
+
+    val loanFormulaConfigFlow: Flow<LoanFormulaConfig> = context.dataStore.data.map {
+        LoanFormulaConfig.fromJsonString(it[Keys.LOAN_FORMULA_CONFIG_JSON])
     }
 
     val aoProfileFlow: Flow<AoProfile> = context.dataStore.data.map { prefs ->
@@ -80,6 +86,14 @@ class PreferencesRepository(private val context: Context) {
 
     suspend fun saveAdminRatePercent(ratePercent: Double) {
         context.dataStore.edit { it[Keys.ADMIN_RATE_PERCENT] = ratePercent }
+    }
+
+    suspend fun saveLoanFormulaConfig(config: LoanFormulaConfig) {
+        context.dataStore.edit { it[Keys.LOAN_FORMULA_CONFIG_JSON] = config.toJsonString() }
+    }
+
+    suspend fun resetLoanFormulaConfig() {
+        context.dataStore.edit { it.remove(Keys.LOAN_FORMULA_CONFIG_JSON) }
     }
 
     suspend fun saveAoProfile(

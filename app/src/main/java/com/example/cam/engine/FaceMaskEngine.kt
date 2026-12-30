@@ -16,6 +16,7 @@ import com.google.mlkit.vision.face.FaceDetector
 import com.google.mlkit.vision.face.FaceDetectorOptions
 import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withTimeoutOrNull
+import java.util.concurrent.atomic.AtomicBoolean
 import kotlin.coroutines.resume
 import kotlin.math.abs
 import kotlin.math.hypot
@@ -59,6 +60,7 @@ object FaceMaskEngine {
     @Volatile
     private var cachedDetector: FaceDetector? = null
     private val detectorLock = Any()
+    private val warmedUp = AtomicBoolean(false)
 
     private fun getDetector(): FaceDetector {
         cachedDetector?.let { return it }
@@ -72,6 +74,25 @@ object FaceMaskEngine {
                     .build()
                 FaceDetection.getClient(options).also { cachedDetector = it }
             }
+        }
+    }
+
+    /**
+     * Pre-initializes the native ML Kit FaceDetector graph once in the background after the
+     * camera preview opens so the first shutter tap never freezes on model cold-start.
+     */
+    fun warmUp() {
+        if (!warmedUp.compareAndSet(false, true)) return
+        runCatching {
+            val detector = getDetector()
+            val tiny = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val image = InputImage.fromBitmap(tiny, 0)
+            detector.process(image)
+                .addOnCompleteListener {
+                    if (!tiny.isRecycled) tiny.recycle()
+                }
+        }.onFailure {
+            warmedUp.set(false)
         }
     }
 

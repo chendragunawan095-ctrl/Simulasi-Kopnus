@@ -157,10 +157,11 @@ object LoanCalculator {
     fun calculateMaxPlafond(
         salary: Double,
         tenorMonths: Int,
-        interestRatePercent: Double
+        interestRatePercent: Double,
+        maxDsrRatio: Double = MAX_DSR_RATIO,
     ): Long? {
         if (salary <= 0.0 || tenorMonths <= 0 || interestRatePercent < 0.0) return null
-        val maxInstallment = salary * MAX_DSR_RATIO
+        val maxInstallment = salary * maxDsrRatio
         val divisor = 1.0 + (interestRatePercent / 100.0) * tenorMonths.toDouble()
         if (divisor <= 0.0) return null
         val rawMax = (maxInstallment * tenorMonths.toDouble()) / divisor
@@ -176,12 +177,20 @@ object LoanCalculator {
     fun generateTenorScenarios(
         form: LoanFormState,
         tables: InsuranceTableMap,
-        adminRatePercent: Double = DEFAULT_ADMIN_RATE_PERCENT
+        adminRatePercent: Double = DEFAULT_ADMIN_RATE_PERCENT,
+        config: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
     ): List<TenorScenario> {
         val refDate = form.printDateIso.ifBlank { todayIso() }
         if (form.birthDateIso.isBlank()) return emptyList()
-        val rule = getInsuranceRule(form.pensionType, form.birthDateIso, refDate, tables)
-            ?: return emptyList()
+        val rule = getInsuranceRule(
+            type = form.pensionType,
+            birthIso = form.birthDateIso,
+            referenceIso = refDate,
+            tables = tables,
+            config = config,
+            preferredTier = form.selectedTier,
+            institution = form.pensionInstitution,
+        ) ?: return emptyList()
 
         val salary = parseMoney(form.salaryDigits) ?: return emptyList()
         val plafond = parseMoney(form.plafondDigits) ?: return emptyList()
@@ -205,7 +214,7 @@ object LoanCalculator {
         val groupRates = tables[form.pensionType]?.get(rule.group.index).orEmpty()
         val takeover = if (form.takeoverDigits.isBlank()) 0.0 else (parseMoney(form.takeoverDigits) ?: 0.0)
         val stamp = if (form.stampDigits.isBlank()) 0.0 else (parseMoney(form.stampDigits) ?: 0.0)
-        val maxInstallment = salary * MAX_DSR_RATIO
+        val maxInstallment = salary * config.maxDsrRatio
         val blockMode = form.blockMode ?: BlockMode.AUTO
         val manualBlock = parseMoney(form.manualBlockDigits) ?: 0.0
 
@@ -219,7 +228,7 @@ object LoanCalculator {
             }
             val installment = ((plafond * (interestRate / 100.0) * tenor) + plafond) / tenor
             val blockAmt: Double? = when (blockMode) {
-                BlockMode.AUTO -> installment * 3.0
+                BlockMode.AUTO -> installment * config.defaultBlockMonths.toDouble()
                 BlockMode.EMPTY -> null
                 BlockMode.MANUAL -> manualBlock
             }
@@ -282,80 +291,86 @@ object LoanCalculator {
     }
 
     /**
-     * Exact Kopnuspos rule (with Platinum Plus confirmed):
-     * - Duda: max age 75 years.
-     * - Sendiri & Janda: Platinum Plus starts at entry age 77 with max age 83; otherwise max age 80.
-     * - Insurance age rounds up 1 year when extra months >= 5.
-     * - Insurance reference tenor uses target age (83 for Platinum Plus, 80 otherwise).
-     * - Transaction max tenor = min(remainingMonths, referenceTenor, categoryMax) - 3.
+     * Exact Kopnuspos rule (driven by configurable [config]):
+     * - Classifies Regular / Platinum / Platinum Plus by entry age (7.1–7.3).
+     *   Overlap ages (77–78) allow choosing either Platinum or Platinum Plus.
+     * - Insurance age rounds up 1 year when extra months >= config.ageRoundingMonths (default 5).
+     * - Reference tenor = (targetAge - roundedAge) * 12, capped at tier max tenor.
+     * - Transaction max tenor = min(referenceTenor, tierMaxTenor) - bufferMonths.
      */
     fun getInsuranceRule(
         type: PensionType,
         birthIso: String,
         referenceIso: String = todayIso(),
-        tables: InsuranceTableMap = DefaultInsuranceTables.DEFAULT_TABLES
+        tables: InsuranceTableMap = DefaultInsuranceTables.DEFAULT_TABLES,
+        config: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
+        preferredTier: ProductTier? = null,
+        institution: PensionInstitution = PensionInstitution.ASABRI,
     ): InsuranceRule? {
         val age = calculateAge(birthIso, referenceIso) ?: return null
-        val (by, bm, bd) = parseIsoDate(birthIso) ?: return null
-        val (ry, rm, rd) = parseIsoDate(referenceIso) ?: return null
+        val eligible = config.eligibleTiers(type, age.years, age.months, institution)
+        if (eligible.isEmpty()) return null
 
-        val isPlatinumPlus = type != PensionType.DUDA && age.years >= PLATINUM_PLUS_MIN_ENTRY_AGE
-        val targetAge = when {
-            type == PensionType.DUDA -> DUDA_MAX_AGE
-            isPlatinumPlus -> PLATINUM_PLUS_MAX_AGE
-            else -> STANDARD_MAX_AGE
-        }
+        val tier = config.resolveTier(type, age.years, preferredTier, age.months, institution)
+        val tierRule = config.rulesFor(type).ruleFor(tier)
+        val isPlatinumPlus = tier == ProductTier.PLATINUM_PLUS
+        val targetAge = tierRule.targetAgeYears
 
-        val roundedAge = age.roundedAgeForInsurance
+        val roundedAge = age.roundedAgeFor(config.ageRoundingMonths)
         val group = DefaultInsuranceTables.AGE_GROUPS.firstOrNull {
             roundedAge in it.minAge..it.maxAge
         } ?: return null
 
-        // Remaining months until targetAge birthday
-        val targetYear = by + targetAge
-        var remaining = (targetYear - ry) * 12 + (bm - rm)
-        if (rd > bd) {
-            remaining -= 1
-        }
-        if (remaining < 4) return null
+        val remaining = (targetAge - roundedAge) * 12
+        val minNeeded = tierRule.bufferMonths + 1
+        if (remaining < minNeeded) return null
 
-        // Insurance reference age: 83 for Platinum Plus (entry >= 77), 80 for standard/69->132 & 70->120 rule
-        val insuranceRefAge = if (isPlatinumPlus) PLATINUM_PLUS_MAX_AGE else STANDARD_MAX_AGE
-        val referenceTargetTenor = max(12, (insuranceRefAge - roundedAge) * 12)
-
+        val maxReferenceTenor = min(remaining, tierRule.maxTenorMonths)
         val rows = tables[type]?.get(group.index).orEmpty()
-        val eligibleTenors = rows.keys.filter { it <= referenceTargetTenor }.sortedDescending()
+        val eligibleTenors = rows.keys.filter { it <= maxReferenceTenor }.sortedDescending()
         val referenceTenor = eligibleTenors.firstOrNull() ?: return null
         val ratePercent = rows[referenceTenor] ?: return null
 
-        val baseMax = minOf(remaining, referenceTenor, type.maxTenorMonths)
-        if (baseMax < 4) return null
-        val transactionMax = max(0, baseMax - TENOR_BUFFER_MONTHS)
+        val baseMax = min(referenceTenor, tierRule.maxTenorMonths)
+        if (baseMax < minNeeded) return null
+        val transactionMax = max(0, baseMax - tierRule.bufferMonths)
 
         return InsuranceRule(
             group = group,
             targetAge = targetAge,
-            insuranceReferenceAge = insuranceRefAge,
+            insuranceReferenceAge = targetAge,
             roundedAge = roundedAge,
             isPlatinumPlus = isPlatinumPlus,
             remainingMonths = remaining,
             referenceTenor = referenceTenor,
             baseMaxTenor = baseMax,
             transactionMaxTenor = transactionMax,
-            ratePercent = ratePercent
+            ratePercent = ratePercent,
+            productTier = tier,
+            eligibleTiers = eligible,
+            bufferMonths = tierRule.bufferMonths,
         )
     }
 
     fun computeLivePreview(
         form: LoanFormState,
-        tables: InsuranceTableMap
+        tables: InsuranceTableMap,
+        config: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
     ): LivePreview {
         val salary = parseMoney(form.salaryDigits)
         val plafond = parseMoney(form.plafondDigits)
         val rate = parsePercent(form.ratePercentText)
         val refDate = form.printDateIso.ifBlank { todayIso() }
         val rule = if (form.birthDateIso.isNotBlank()) {
-            getInsuranceRule(form.pensionType, form.birthDateIso, refDate, tables)
+            getInsuranceRule(
+                type = form.pensionType,
+                birthIso = form.birthDateIso,
+                referenceIso = refDate,
+                tables = tables,
+                config = config,
+                preferredTier = form.selectedTier,
+                institution = form.pensionInstitution,
+            )
         } else null
 
         val tenor = if (form.inputMode == InputMode.AUTO) {
@@ -367,10 +382,10 @@ object LoanCalculator {
         if (salary == null || salary <= 0 || plafond == null || plafond <= 0 ||
             rate == null || rate < 0 || tenor == null || tenor <= 0
         ) {
-            return LivePreview(null, salary?.times(MAX_DSR_RATIO), null, null, false)
+            return LivePreview(null, salary?.times(config.maxDsrRatio), null, null, false)
         }
 
-        val maxInstallment = salary * MAX_DSR_RATIO
+        val maxInstallment = salary * config.maxDsrRatio
         val installment = ((plafond * (rate / 100.0) * tenor) + plafond) / tenor
         val remaining = salary - installment
         val dsr = (installment / salary).toFloat()
@@ -386,10 +401,11 @@ object LoanCalculator {
     fun calculate(
         form: LoanFormState,
         tables: InsuranceTableMap,
-        adminRatePercent: Double = DEFAULT_ADMIN_RATE_PERCENT
+        adminRatePercent: Double = DEFAULT_ADMIN_RATE_PERCENT,
+        config: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
     ): CalculationOutcome {
         val blockMode = form.blockMode
-            ?: return CalculationOutcome.ValidationError("Pilih mode blokir 3× angsuran terlebih dahulu.")
+            ?: return CalculationOutcome.ValidationError("Pilih mode blokir angsuran terlebih dahulu.")
 
         val refDate = form.printDateIso.ifBlank { todayIso() }
         if (form.birthDateIso.isBlank()) {
@@ -398,10 +414,23 @@ object LoanCalculator {
         val age = calculateAge(form.birthDateIso, refDate)
             ?: return CalculationOutcome.ValidationError("Tanggal lahir tidak valid atau melebihi tanggal cetak.")
 
-        val rule = getInsuranceRule(form.pensionType, form.birthDateIso, refDate, tables)
-            ?: return CalculationOutcome.ValidationError(
-                "Usia (${age.displayText}) atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi."
+        val rule = getInsuranceRule(
+            type = form.pensionType,
+            birthIso = form.birthDateIso,
+            referenceIso = refDate,
+            tables = tables,
+            config = config,
+            preferredTier = form.selectedTier,
+            institution = form.pensionInstitution,
+        ) ?: return CalculationOutcome.ValidationError(
+            config.entryAgeValidationMessage(form.pensionType, age, form.pensionInstitution)
+        )
+
+        if (!config.isProgramAvailable(form.loanProgram, rule.productTier)) {
+            return CalculationOutcome.ValidationError(
+                "Program ${form.loanProgram.label} tidak tersedia untuk tier ${rule.productTier.label}."
             )
+        }
 
         val salary = parseMoney(form.salaryDigits)
         val plafond = parseMoney(form.plafondDigits)
@@ -442,14 +471,14 @@ object LoanCalculator {
             )
         }
 
-        val maxInstallment = salary * MAX_DSR_RATIO
+        val maxInstallment = salary * config.maxDsrRatio
         val installment = ((plafond * (ratePercent / 100.0) * tenor) + plafond) / tenor
         if (installment > maxInstallment) {
             return CalculationOutcome.PlafondExceeded(installment = installment, maxInstallment = maxInstallment)
         }
 
         val blockAmount: Double? = when (blockMode) {
-            BlockMode.AUTO -> installment * 3.0
+            BlockMode.AUTO -> installment * config.defaultBlockMonths.toDouble()
             BlockMode.EMPTY -> null
             BlockMode.MANUAL -> {
                 val parsed = parseMoney(form.manualBlockDigits)
@@ -514,7 +543,11 @@ object LoanCalculator {
                 netDisbursement = netDisbursement,
                 installment = installment,
                 remainingSalary = remainingSalary,
-                maxInstallment = maxInstallment
+                maxInstallment = maxInstallment,
+                loanProgramLabel = form.loanProgram.label,
+                productTierLabel = rule.productTier.label,
+                isPromoRate = form.rateMode == RateMode.PROMO,
+                pensionInstitutionLabel = if (form.pensionType == PensionType.SENDIRI) form.pensionInstitution.label else "",
             )
         )
     }

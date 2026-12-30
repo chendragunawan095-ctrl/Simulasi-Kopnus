@@ -1,4 +1,5 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menyatukan seluruh pengaturan aplikasi ke dalam satu menu Setelan terpusat dengan model sub-halaman: kartu Profil AO & Petugas Cabang terpadu di atas (tidak lagi ganda dengan kartu Lengkapi Profil AO), diikuti 5 menu fitur (Simulasi Pinjaman, Formulir A4, KopnusCam, Kopnus Scan, serta Aplikasi & Cadangan).
-- Semua tombol ikon roda gigi/pengaturan di Formulir, KopnusCam, dan Kopnus Scan kini langsung membuka sub-halaman terkait di Setelan pusat (tab Profil duplikat pada KopnusCam disembunyikan).
-- Profil & TTD AO tetap tersinkron 3 arah ke Simulasi, Formulir A4, dan stamp KopnusCam tanpa isian ganda.
+- Mengunci ketat batas usia masuk sesuai tabel 7.1–7.3: tambah pilihan pengelola pensiun Asabri (min 53 thn) / Taspen (min 55 thn) untuk Pensiun Sendiri, dukungan bulan minimal (Pensiun Janda min 39 thn 9 bln), penolakan otomatis di luar rentang usia, serta kolom pengaturan Min Bln dan Min Taspen di Setelan → Simulasi Pinjaman.
+- Menambahkan tombol Hitung Ulang pada kartu laporan simulasi aktif dan tersimpan di tab Laporan agar data yang sama langsung dimuat kembali ke layar Simulasi.
+- Mengatasi lag, patah-patah, dan freeze kamera KopnusCam pada jepretan pertama di cahaya terang dengan pemanasan awal detektor wajah di latar belakang, mode tangkap latensi rendah, caching font stempel, pengamanan double-tap, dan optimasi resolusi pemrosesan beauty 2K.
+

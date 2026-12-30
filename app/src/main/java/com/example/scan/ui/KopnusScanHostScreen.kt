@@ -56,7 +56,6 @@ import com.example.scan.ui.screens.EnhanceStudioScreen
 import com.example.scan.ui.screens.HomeScreen
 import com.example.scan.ui.screens.IdCardMergeScreen
 import com.example.scan.ui.screens.PdfViewerScreen
-import com.example.scan.ui.screens.SettingsScreen
 import com.example.scan.ui.theme.KopnusScanTheme
 
 object ScanRoutes {
@@ -67,7 +66,6 @@ object ScanRoutes {
     const val VIEWER = "scan_viewer/{docId}"
     const val EDIT_PDF = "scan_edit_pdf/{docId}"
     const val ID_CARD_MERGE = "scan_id_card_merge"
-    const val SETTINGS = "scan_settings"
 
     fun viewer(docId: String): String = "scan_viewer/$docId"
     fun editPdf(docId: String): String = "scan_edit_pdf/$docId"
@@ -210,12 +208,8 @@ private fun KopnusScanRoot(
         }
         val adminNumber = settings.adminWhatsApp
         if (adminNumber.isBlank()) {
-            vm.showMessage("Atur Nomor WA Admin terlebih dahulu di Pengaturan.")
-            if (onOpenCentralSettings != null) {
-                onOpenCentralSettings()
-            } else {
-                navController.navigate(ScanRoutes.SETTINGS)
-            }
+            vm.showMessage("Atur Nomor WA Admin terlebih dahulu di tab Setelan → Kopnus Scan.")
+            onOpenCentralSettings?.invoke()
             return
         }
         val intent = vm.repository.buildWhatsAppAdminShareIntent(
@@ -278,13 +272,7 @@ private fun KopnusScanRoot(
                         vm.startFreshDraft()
                         launchGalleryPicker()
                     },
-                    onOpenSettings = {
-                        if (onOpenCentralSettings != null) {
-                            onOpenCentralSettings()
-                        } else {
-                            navController.navigate(ScanRoutes.SETTINGS)
-                        }
-                    },
+                    onOpenSettings = null,
                     onOpenDocument = { doc ->
                         navController.navigate(ScanRoutes.viewer(doc.id))
                     },
@@ -462,19 +450,6 @@ private fun KopnusScanRoot(
                         }
                     },
                     onShowMessage = vm::showMessage,
-                    onBack = { navController.popBackStack() },
-                )
-            }
-
-            composable(ScanRoutes.SETTINGS) {
-                SettingsScreen(
-                    settings = settings,
-                    onDefaultFilterChange = vm::setDefaultFilter,
-                    onDefaultQualityChange = vm::setDefaultQuality,
-                    onDefaultPaperSizeChange = vm::setDefaultPaperSize,
-                    onAutoCaptureChange = vm::setAutoCapture,
-                    onAutoSaveToDownloadsChange = vm::setAutoSaveToDownloads,
-                    onAdminWhatsAppChange = vm::setAdminWhatsApp,
                     onBack = { navController.popBackStack() },
                 )
             }

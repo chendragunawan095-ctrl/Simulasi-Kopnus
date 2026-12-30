@@ -81,6 +81,7 @@ import com.example.cam.ui.theme.KopnusposCamTheme
 import com.example.domain.AoProfile
 import com.example.domain.AppUpdateInfo
 import com.example.domain.LoanCalculator
+import com.example.domain.LoanFormulaConfig
 import com.example.domain.LocalAccountInfo
 import com.example.form.data.LayoutBackupSummary
 import com.example.form.model.BranchDefaults
@@ -115,7 +116,7 @@ enum class SettingsSection(
     ),
     SIMULATION(
         title = "Simulasi Pinjaman",
-        subtitle = "Biaya administrasi dan master tabel premi asuransi",
+        subtitle = "Rumus batas usia, tenor, DSR, tabel bunga, promo & asuransi",
     ),
     FORM(
         title = "Formulir A4",
@@ -143,6 +144,7 @@ fun SettingsHubScreen(
     accountInfo: LocalAccountInfo,
     darkMode: Boolean,
     adminRatePercent: Double,
+    formulaConfig: LoanFormulaConfig,
     savedSimCount: Int,
     savedFormCount: Int,
     onSaveAoProfile: (name: String, phone: String, role: String, nip: String, branch: String) -> Unit,
@@ -151,6 +153,8 @@ fun SettingsHubScreen(
     onSaveSignatureSizeLevel: (Int) -> Unit,
     onSaveEncodedSignature: (String) -> Unit,
     onSaveAdminRatePercent: (Double) -> Unit,
+    onSaveFormulaConfig: (LoanFormulaConfig) -> Unit,
+    onResetFormulaConfig: () -> Unit,
     onOpenInsuranceMaster: () -> Unit,
     onToggleDarkMode: (Boolean) -> Unit,
     onLockOrSetupAuth: () -> Unit,
@@ -214,6 +218,7 @@ fun SettingsHubScreen(
                 SettingsHubMenu(
                     aoProfile = aoProfile,
                     adminRatePercent = adminRatePercent,
+                    formulaConfig = formulaConfig,
                     formSelectedFont = formSelectedFont,
                     scanSettings = scanSettings,
                     darkMode = darkMode,
@@ -272,7 +277,10 @@ fun SettingsHubScreen(
                 ) {
                     SimulationSettingsSubPage(
                         adminRatePercent = adminRatePercent,
+                        formulaConfig = formulaConfig,
                         onSaveAdminRatePercent = onSaveAdminRatePercent,
+                        onSaveFormulaConfig = onSaveFormulaConfig,
+                        onResetFormulaConfig = onResetFormulaConfig,
                         onOpenInsuranceMaster = onOpenInsuranceMaster,
                     )
                 }
@@ -448,6 +456,7 @@ private fun SettingsSubPageContainer(
 private fun SettingsHubMenu(
     aoProfile: AoProfile,
     adminRatePercent: Double,
+    formulaConfig: LoanFormulaConfig,
     formSelectedFont: PdfFontOption,
     scanSettings: ScannerSettings,
     darkMode: Boolean,
@@ -567,10 +576,15 @@ private fun SettingsHubMenu(
                 )
             }
             item {
+                val promoInfo = if (formulaConfig.promoEnabled) {
+                    "Promo ${LoanCalculator.formatAdminRate(formulaConfig.promoRatePercent)}% aktif"
+                } else {
+                    "Tabel Bunga & Usia"
+                }
                 SettingsHubCard(
                     icon = Icons.Rounded.Calculate,
                     title = "Simulasi Pinjaman",
-                    subtitle = "Biaya Admin ${LoanCalculator.formatAdminRate(adminRatePercent)}% • Master Tabel Asuransi",
+                    subtitle = "Admin ${LoanCalculator.formatAdminRate(adminRatePercent)}% • DSR ${LoanCalculator.formatAdminRate(formulaConfig.maxDsrPercent)}% • $promoInfo",
                     accentOrange = false,
                     testTag = "settings_menu_simulation",
                     onClick = { onSelectSection(SettingsSection.SIMULATION) },
@@ -832,183 +846,6 @@ private fun CentralAoProfileCard(
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )
         }
-    }
-}
-
-@Composable
-private fun SimulationSettingsSubPage(
-    adminRatePercent: Double,
-    onSaveAdminRatePercent: (Double) -> Unit,
-    onOpenInsuranceMaster: () -> Unit,
-) {
-    var showAdminDialog by remember { mutableStateOf(false) }
-
-    Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.TopCenter) {
-        LazyColumn(
-            modifier = Modifier
-                .widthIn(max = 680.dp)
-                .fillMaxSize(),
-            contentPadding = PaddingValues(16.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp),
-        ) {
-            item {
-                Surface(
-                    shape = RoundedCornerShape(20.dp),
-                    color = MaterialTheme.colorScheme.surface,
-                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
-                    shadowElevation = 2.dp,
-                    modifier = Modifier.fillMaxWidth(),
-                ) {
-                    Column(modifier = Modifier.padding(vertical = 4.dp)) {
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable { showAdminDialog = true }
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("open_admin_fee_setting_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.Percent,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Biaya Administrasi", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "Saat ini: ${LoanCalculator.formatAdminRate(adminRatePercent)}% dari plafond",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Surface(
-                                color = MaterialTheme.colorScheme.secondaryContainer,
-                                shape = RoundedCornerShape(8.dp),
-                            ) {
-                                Text(
-                                    text = "${LoanCalculator.formatAdminRate(adminRatePercent)}%",
-                                    style = MaterialTheme.typography.labelLarge,
-                                    fontFamily = JetBrainsMono,
-                                    color = MaterialTheme.colorScheme.onSecondaryContainer,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp),
-                                )
-                            }
-                        }
-
-                        HorizontalDivider(
-                            color = MaterialTheme.colorScheme.outlineVariant,
-                            modifier = Modifier.padding(horizontal = 16.dp),
-                        )
-
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable(onClick = onOpenInsuranceMaster)
-                                .padding(horizontal = 16.dp, vertical = 14.dp)
-                                .testTag("open_insurance_master_row"),
-                            verticalAlignment = Alignment.CenterVertically,
-                        ) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(40.dp)
-                                    .clip(RoundedCornerShape(12.dp))
-                                    .background(MaterialTheme.colorScheme.secondaryContainer),
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Rounded.TableChart,
-                                    contentDescription = null,
-                                    tint = MaterialTheme.colorScheme.secondary,
-                                    modifier = Modifier.size(20.dp),
-                                )
-                            }
-                            Spacer(Modifier.width(12.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text("Master Tabel Asuransi", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    text = "Edit rate Sendiri, Duda, Janda & Platinum Plus",
-                                    style = MaterialTheme.typography.bodySmall,
-                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
-                                )
-                            }
-                            Icon(
-                                imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
-                                contentDescription = null,
-                                tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                            )
-                        }
-                    }
-                }
-            }
-        }
-    }
-
-    if (showAdminDialog) {
-        var rateInput by remember(adminRatePercent) {
-            mutableStateOf(LoanCalculator.formatAdminRate(adminRatePercent))
-        }
-        val parsed = rateInput.replace(',', '.').toDoubleOrNull()
-        val isValid = parsed != null && parsed in 0.0..20.0
-        AlertDialog(
-            onDismissRequest = { showAdminDialog = false },
-            title = { Text("Atur Biaya Administrasi (%)") },
-            text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                    Text(
-                        text = "Persentase biaya administrasi akan diterapkan ke perhitungan baru dan perbandingan skenario tenor.",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                    OutlinedTextField(
-                        value = rateInput,
-                        onValueChange = { rateInput = it },
-                        label = { Text("Biaya Administrasi (%)") },
-                        suffix = { Text("%") },
-                        singleLine = true,
-                        isError = rateInput.isNotBlank() && !isValid,
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("admin_fee_rate_input"),
-                    )
-                    TextButton(
-                        onClick = { rateInput = "4" },
-                        modifier = Modifier.align(Alignment.End),
-                    ) {
-                        Text("Reset ke standar 4%")
-                    }
-                }
-            },
-            confirmButton = {
-                TextButton(
-                    enabled = isValid,
-                    onClick = {
-                        if (parsed != null) {
-                            onSaveAdminRatePercent(parsed)
-                            showAdminDialog = false
-                        }
-                    },
-                ) {
-                    Text("Simpan")
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = { showAdminDialog = false }) {
-                    Text("Batal")
-                }
-            },
-        )
     }
 }
 

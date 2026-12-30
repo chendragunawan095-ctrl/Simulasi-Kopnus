@@ -6,6 +6,7 @@ import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
 import android.os.Build
+import android.os.Process
 import android.os.VibrationEffect
 import android.os.Vibrator
 import android.os.VibratorManager
@@ -256,8 +257,30 @@ fun CameraScreen(
     var countdownRemaining by remember { mutableStateOf(0) }
     var previewScaleMode by remember { mutableStateOf(StampPreviewScaleMode.MINI) }
     var quickDockMode by remember { mutableStateOf(QuickDockMode.BEAUTY) }
+    val isDispatchingCapture = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
 
-    val captureExecutor = remember { Executors.newSingleThreadExecutor() }
+    val captureExecutor = remember {
+        Executors.newSingleThreadExecutor { runnable ->
+            Thread {
+                Process.setThreadPriority(Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                runnable.run()
+            }.apply {
+                name = "KopnusCamCapture"
+                isDaemon = true
+            }
+        }
+    }
+
+    // Pre-warm bundled ML Kit face detector once in the background after preview opens
+    // so the very first shutter tap never stalls loading native models.
+    LaunchedEffect(hasCameraPermission) {
+        if (hasCameraPermission) {
+            delay(500L)
+            kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
+                com.example.cam.engine.FaceMaskEngine.warmUp()
+            }
+        }
+    }
 
     DisposableEffect(Unit) {
         onDispose {
@@ -282,7 +305,7 @@ fun CameraScreen(
 
     val performCapture: () -> Unit = {
         val cap = imageCapture
-        if (cap != null && !uiState.isCapturing && !cameraUnavailable) {
+        if (cap != null && !uiState.isCapturing && !cameraUnavailable && isDispatchingCapture.compareAndSet(false, true)) {
             if (uiState.stamp.shutterFeedback) {
                 val hapticConst = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     HapticFeedbackConstants.CONFIRM
@@ -301,10 +324,12 @@ fun CameraScreen(
                         buffer.get(bytes)
                         val rotation = image.imageInfo.rotationDegrees
                         image.close()
+                        isDispatchingCapture.set(false)
                         onPhotoCaptured(bytes, rotation, uiState.isFrontCamera)
                     }
 
                     override fun onError(exception: ImageCaptureException) {
+                        isDispatchingCapture.set(false)
                         onCameraError(exception.localizedMessage ?: "Gagal mengambil foto")
                     }
                 },
@@ -392,7 +417,7 @@ fun CameraScreen(
                         .build()
 
                     val capture = ImageCapture.Builder()
-                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY)
+                        .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                         .setResolutionSelector(captureResolutionSelector)
                         .setJpegQuality(uiState.photoQuality.safeJpegQuality)
                         .setFlashMode(

@@ -49,8 +49,9 @@ class PhotoStorageManager(private val context: Context) {
         val oriented = transformBitmap(decoded, rotationDegrees, mirrorHorizontally)
         if (oriented !== decoded) decoded.recycle()
 
-        // Run AI face-masked Photoshop Frequency Separation retouching at high crisp resolution
-        val beautyMaxEdge = minOf(targetEdge, 2880)
+        // Run AI face-masked Frequency Separation retouching at crisp 2K resolution to avoid
+        // heavy GC/CPU spikes that stutter the live preview on first capture.
+        val beautyMaxEdge = minOf(targetEdge, 2048)
         val beautified = BeautyFilterEngine.applyBeautyWithFaceAi(
             context = context,
             source = oriented,

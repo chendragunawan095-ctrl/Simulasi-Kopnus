@@ -28,7 +28,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.automirrored.rounded.Send
-import androidx.compose.material.icons.outlined.Settings
 import androidx.compose.material.icons.rounded.AddPhotoAlternate
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Badge
@@ -93,7 +92,7 @@ fun KopnusCorporateHeroHeader(
     totalDocumentsCount: Int,
     totalPdfBytes: Long,
     savedPercent: Int,
-    onOpenSettings: () -> Unit,
+    onOpenSettings: (() -> Unit)? = null,
     onCloseSelection: () -> Unit,
     onToggleSelectAll: () -> Unit,
     onExitScan: (() -> Unit)? = null,
@@ -343,19 +342,25 @@ fun KopnusCorporateHeroHeader(
                                         color = Color.White,
                                     )
                                 }
-                                IconButton(
-                                    onClick = onOpenSettings,
-                                    modifier = Modifier
-                                        .clip(CircleShape)
-                                        .background(Color.White.copy(alpha = 0.12f))
-                                        .testTag("home_settings_button"),
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Outlined.Settings,
-                                        contentDescription = stringResource(R.string.action_settings),
-                                        tint = Color.White,
-                                        modifier = Modifier.size(22.dp),
-                                    )
+                                if (onOpenSettings != null) {
+                                    // Kept optional for standalone previews; central app omits this button.
+                                    Surface(
+                                        onClick = onOpenSettings,
+                                        shape = CircleShape,
+                                        color = Color.White.copy(alpha = 0.14f),
+                                        modifier = Modifier
+                                            .size(48.dp)
+                                            .testTag("home_settings_button"),
+                                    ) {
+                                        Box(contentAlignment = Alignment.Center) {
+                                            Text(
+                                                text = "Setelan",
+                                                style = MaterialTheme.typography.labelSmall,
+                                                color = Color.White,
+                                                maxLines = 1,
+                                            )
+                                        }
+                                    }
                                 }
                             }
 

@@ -174,6 +174,7 @@ private fun KopnusposApp(
     val currentRule by viewModel.currentRule.collectAsStateWithLifecycle()
     val livePreview by viewModel.livePreview.collectAsStateWithLifecycle()
     val adminRatePercent by viewModel.adminRatePercent.collectAsStateWithLifecycle()
+    val formulaConfig by viewModel.formulaConfig.collectAsStateWithLifecycle()
     val savedSimulations by viewModel.savedSimulations.collectAsStateWithLifecycle()
     val filteredHistory by viewModel.filteredHistory.collectAsStateWithLifecycle()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -579,12 +580,18 @@ private fun KopnusposApp(
                             rule = currentRule,
                             livePreview = livePreview,
                             adminRatePercent = adminRatePercent,
+                            formulaConfig = formulaConfig,
                             isScanningKtp = uiState.isScanningKtp,
                             onOpenKtpCamera = viewModel::openKtpCamera,
                             onCameraPermissionDenied = viewModel::notifyCameraPermissionDenied,
                             onScanKtpUri = { uri, file -> viewModel.scanKtpFromUri(uri, file, null) },
                             onUpdateForm = viewModel::updateForm,
                             onPensionTypeChange = viewModel::setPensionType,
+                            onPensionInstitutionChange = viewModel::setPensionInstitution,
+                            onLoanProgramChange = viewModel::setLoanProgram,
+                            onProductTierChange = viewModel::setProductTier,
+                            onRateModeChange = viewModel::setRateMode,
+                            onApplyPromoRate = viewModel::applyPromoRate,
                             onInputModeChange = viewModel::setInputMode,
                             onBlockModeChange = viewModel::setBlockMode,
                             onCalculateMaxPlafond = viewModel::applyMaxPlafond,
@@ -650,6 +657,8 @@ private fun KopnusposApp(
                                     onSharePdf = { viewModel.exportPdf(context, share = true) },
                                     onShareWhatsApp = { viewModel.shareWhatsApp(context) },
                                     onContinueToForm = viewModel::openFormFromCurrentSimulation,
+                                    onRecalculateCurrent = viewModel::recalculateCurrentSimulation,
+                                    onRecalculateSaved = viewModel::recalculateSavedSimulation,
                                     onDeleteSimulation = viewModel::deleteSavedSimulation,
                                     onPreviewFormPdf = { doc ->
                                         formVm.openApplication(doc)
@@ -740,6 +749,7 @@ private fun KopnusposApp(
                             accountInfo = accountInfo,
                             darkMode = darkMode,
                             adminRatePercent = adminRatePercent,
+                            formulaConfig = formulaConfig,
                             savedSimCount = savedSimulations.size,
                             savedFormCount = savedFormCount,
                             onSaveAoProfile = { name, phone, role, nip, branch ->
@@ -769,6 +779,8 @@ private fun KopnusposApp(
                                 }
                             },
                             onSaveAdminRatePercent = viewModel::saveAdminRatePercent,
+                            onSaveFormulaConfig = viewModel::saveFormulaConfig,
+                            onResetFormulaConfig = viewModel::resetFormulaConfig,
                             onOpenInsuranceMaster = { viewModel.setInsuranceMasterVisible(true) },
                             onToggleDarkMode = viewModel::toggleDarkMode,
                             onLockOrSetupAuth = viewModel::lockApp,

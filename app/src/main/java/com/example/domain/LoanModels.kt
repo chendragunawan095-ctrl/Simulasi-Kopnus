@@ -10,6 +10,15 @@ enum class PensionType(val key: String, val label: String, val shortLabel: Strin
     }
 }
 
+enum class PensionInstitution(val key: String, val label: String) {
+    ASABRI("asabri", "Asabri"),
+    TASPEN("taspen", "Taspen");
+
+    companion object {
+        fun fromKey(key: String?): PensionInstitution = entries.firstOrNull { it.key == key } ?: ASABRI
+    }
+}
+
 enum class InputMode(val key: String, val label: String) {
     AUTO("auto", "Otomatis"),
     MANUAL("manual", "Manual");
@@ -43,7 +52,8 @@ data class AgeBreakdown(
 ) {
     val displayText: String get() = "$years tahun $months bulan $days hari"
     val totalCompletedMonths: Int get() = years * 12 + months
-    val roundedAgeForInsurance: Int get() = years + if (months >= 5) 1 else 0
+    val roundedAgeForInsurance: Int get() = roundedAgeFor(5)
+    fun roundedAgeFor(roundingMonths: Int): Int = years + if (months >= roundingMonths) 1 else 0
 }
 
 data class InsuranceRule(
@@ -56,7 +66,10 @@ data class InsuranceRule(
     val referenceTenor: Int,
     val baseMaxTenor: Int,
     val transactionMaxTenor: Int,
-    val ratePercent: Double
+    val ratePercent: Double,
+    val productTier: ProductTier = if (isPlatinumPlus) ProductTier.PLATINUM_PLUS else ProductTier.REGULAR,
+    val eligibleTiers: List<ProductTier> = listOf(productTier),
+    val bufferMonths: Int = TENOR_BUFFER_MONTHS,
 )
 
 data class LoanFormState(
@@ -72,12 +85,16 @@ data class LoanFormState(
     val inputMode: InputMode = InputMode.AUTO,
     val manualTenorText: String = "",
     val plafondDigits: String = "",
-    val ratePercentText: String = "0.75",
+    val ratePercentText: String = "0.85",
     val manualInsuranceRateText: String = "",
     val takeoverDigits: String = "",
     val blockMode: BlockMode? = BlockMode.AUTO,
     val manualBlockDigits: String = "",
-    val stampDigits: String = "50000"
+    val stampDigits: String = "50000",
+    val loanProgram: LoanProgram = LoanProgram.NEW,
+    val selectedTier: ProductTier? = null,
+    val rateMode: RateMode = RateMode.TABLE,
+    val pensionInstitution: PensionInstitution = PensionInstitution.ASABRI,
 )
 
 data class LivePreview(
@@ -121,7 +138,11 @@ data class SimulationResult(
     val netDisbursement: Double,
     val installment: Double,
     val remainingSalary: Double,
-    val maxInstallment: Double
+    val maxInstallment: Double,
+    val loanProgramLabel: String = "",
+    val productTierLabel: String = "",
+    val isPromoRate: Boolean = false,
+    val pensionInstitutionLabel: String = "",
 ) {
     val dsrPercent: Double get() = if (salary > 0) (installment / salary) * 100.0 else 0.0
     val isCompliant: Boolean get() = installment <= maxInstallment

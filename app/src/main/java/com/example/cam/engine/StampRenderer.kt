@@ -60,6 +60,28 @@ object StampRenderer {
     @Volatile
     private var cachedWordmark: Bitmap? = null
 
+    @Volatile
+    private var cachedDisplayFont: Typeface? = null
+
+    @Volatile
+    private var cachedBodyFont: Typeface? = null
+
+    @Volatile
+    private var cachedMonoFont: Typeface? = null
+
+    private fun getFontCached(
+        context: Context,
+        resId: Int,
+        fallback: Typeface,
+        getter: () -> Typeface?,
+        setter: (Typeface) -> Unit,
+    ): Typeface {
+        getter()?.let { return it }
+        return synchronized(this) {
+            getter() ?: (ResourcesCompat.getFont(context.applicationContext, resId) ?: fallback).also(setter)
+        }
+    }
+
     internal fun getWordmarkBitmap(context: Context): Bitmap? {
         cachedWordmark?.takeIf { !it.isRecycled }?.let { return it }
         return synchronized(this) {
@@ -135,9 +157,9 @@ object StampRenderer {
         val h = output.height.toFloat()
         val s = (min(w, h) / 1080f).coerceAtLeast(0.5f)
 
-        val displayFont = ResourcesCompat.getFont(context, R.font.space_grotesk) ?: Typeface.DEFAULT_BOLD
-        val bodyFont = ResourcesCompat.getFont(context, R.font.plus_jakarta_sans) ?: Typeface.DEFAULT
-        val monoFont = ResourcesCompat.getFont(context, R.font.jetbrains_mono) ?: Typeface.MONOSPACE
+        val displayFont = getFontCached(context, R.font.space_grotesk, Typeface.DEFAULT_BOLD, { cachedDisplayFont }) { cachedDisplayFont = it }
+        val bodyFont = getFontCached(context, R.font.plus_jakarta_sans, Typeface.DEFAULT, { cachedBodyFont }) { cachedBodyFont = it }
+        val monoFont = getFontCached(context, R.font.jetbrains_mono, Typeface.MONOSPACE, { cachedMonoFont }) { cachedMonoFont = it }
         val wordmark = getWordmarkBitmap(context)
 
         val skipCornerPill = payload.preferences.style in setOf(

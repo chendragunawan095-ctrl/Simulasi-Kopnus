@@ -53,6 +53,31 @@
             </intent-filter>
         </activity>
 
+        <activity
+            android:name=".pdfreader.PdfReaderActivity"
+            android:autoRemoveFromRecents="true"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:label="@string/pdf_reader_label"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:taskAffinity="com.aistudio.kopnuspos.kpnxvr.pdfreader"
+            android:theme="@style/Theme.MyApplication">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+
+                <data
+                    android:mimeType="application/pdf"
+                    android:scheme="content" />
+                <data
+                    android:mimeType="application/pdf"
+                    android:scheme="file" />
+            </intent-filter>
+        </activity>
+
         <receiver
             android:name=".domain.UpdatePackageReplacedReceiver"
             android:enabled="true"

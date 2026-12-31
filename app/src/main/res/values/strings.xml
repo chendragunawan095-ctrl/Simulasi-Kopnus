@@ -153,4 +153,22 @@
     <string name="scan_delete_confirm_title">Hapus dokumen?</string>
     <string name="delete_confirm_body">File PDF ini akan dihapus secara permanen dari aplikasi.</string>
     <string name="rename_dialog_title">Ubah nama dokumen</string>
+    <string name="pdf_reader_label">Kopnus PDF</string>
+    <string name="pdf_reader_loading">Membuka dokumen PDF…</string>
+    <string name="pdf_reader_page_format">Hal. %1$d / %2$d</string>
+    <string name="pdf_reader_error_title">PDF tidak dapat dibuka</string>
+    <string name="pdf_reader_error_empty">Tidak ada file PDF yang dipilih atau tautan sudah tidak berlaku.</string>
+    <string name="pdf_reader_error_password">Dokumen PDF ini dilindungi kata sandi.</string>
+    <string name="pdf_reader_error_corrupt">File PDF rusak atau formatnya tidak didukung.</string>
+    <string name="pdf_reader_error_permission">Izin membaca file PDF ini sudah berakhir. Silakan buka ulang dari aplikasi asal.</string>
+    <string name="pdf_reader_zoom_in">Perbesar</string>
+    <string name="pdf_reader_zoom_out">Perkecil</string>
+    <string name="pdf_reader_zoom_reset">Reset Zoom</string>
+    <string name="pdf_reader_print">Cetak</string>
+    <string name="pdf_reader_share">Bagikan</string>
+    <string name="pdf_reader_share_failed">Gagal membagikan file PDF</string>
+    <string name="pdf_reader_print_failed">Gagal memulai pencetakan PDF</string>
+    <string name="pdf_reader_jump_title">Lompat ke Halaman</string>
+    <string name="pdf_reader_jump_hint">Nomor halaman (1–%1$d)</string>
+    <string name="pdf_reader_jump_action">Buka</string>
 </resources>

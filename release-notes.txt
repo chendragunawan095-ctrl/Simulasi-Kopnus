@@ -1,4 +1,4 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menghapus menu dan render bayang-bayang motif Batik Indonesia agar aplikasi terasa jauh lebih ringan, sementara seluruh 7 Tema Global tetap tersedia lengkap di semua halaman dan sub-aplikasi.
-- Mengoptimalkan proses pengambilan foto Kopnus Cam (pengurangan beban memori, jeda sementara preview & kompas saat memotret, dan kualitas default 2K / 92%) untuk mencegah patah-patah atau freeze saat awal digunakan.
-- Mengubah keterangan luar area cabang pada stempel Kopnus Cam menjadi format "Jarak Anda 3,2 km dari KC BUNGO" dengan tanda koma desimal Indonesia.
+- Menambahkan pembaca PDF mandiri ringan "Kopnus PDF" yang otomatis muncul di pilihan "Buka dengan…" saat membuka file PDF dari WhatsApp, Email, File Manager, maupun hasil ekspor aplikasi, tanpa menambah ikon baru di layar utama.
+- Membuka PDF langsung menampilkan layar dokumen saja (tanpa Login AO, tanpa suara sambutan, dan terpisah dari sesi aplikasi utama) dengan fitur baca (scroll & lompat halaman), zoom hemat RAM (cubit, ketuk dua kali, dan tombol zoom), bagikan, serta cetak.
+- Optimasi penggunaan memori menggunakan mesin PdfRenderer bawaan Android dengan cache bitmap terbatas (8–20 MB) dan streaming cetak agar tetap ringan di perangkat.

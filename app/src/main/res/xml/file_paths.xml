@@ -24,4 +24,7 @@
     <cache-path
         name="draft_cache"
         path="draft_pages/" />
+    <cache-path
+        name="pdf_viewer"
+        path="pdf_viewer/" />
 </paths>

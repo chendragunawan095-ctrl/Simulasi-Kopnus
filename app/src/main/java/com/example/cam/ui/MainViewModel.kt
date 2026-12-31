@@ -225,7 +225,9 @@ class MainViewModel(
     private fun startLiveClock() {
         viewModelScope.launch {
             while (isActive) {
-                _uiState.update { it.copy(currentTimeMillis = System.currentTimeMillis()) }
+                if (!_uiState.value.isCapturing) {
+                    _uiState.update { it.copy(currentTimeMillis = System.currentTimeMillis()) }
+                }
                 delay(1_000L)
             }
         }
@@ -621,6 +623,7 @@ class MainViewModel(
         )
 
         _uiState.update { it.copy(isCapturing = true) }
+        locationTracker.setCompassPaused(true)
         _events.tryEmit(UiEvent.CaptureFlash)
 
         viewModelScope.launch {
@@ -691,6 +694,7 @@ class MainViewModel(
                     UiEvent.ShowMessage(e.localizedMessage ?: "Gagal memproses foto", isError = true),
                 )
             } finally {
+                locationTracker.setCompassPaused(false)
                 _uiState.update { it.copy(isCapturing = false) }
             }
         }

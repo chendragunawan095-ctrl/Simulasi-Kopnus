@@ -127,8 +127,8 @@ enum class PhotoResolutionOption(
 }
 
 data class PhotoQualitySettings(
-    val resolution: PhotoResolutionOption = PhotoResolutionOption.MAX_DEVICE,
-    val jpegQuality: Int = 100,
+    val resolution: PhotoResolutionOption = PhotoResolutionOption.HIGH_2K,
+    val jpegQuality: Int = 92,
 ) {
     val safeJpegQuality: Int
         get() = jpegQuality.coerceIn(70, 100)
@@ -329,12 +329,16 @@ data class GeofenceEvaluation(
             val dist = result[0]
             val inside = dist <= config.radiusMeters
             val distLabel = if (dist >= 1000f) {
-                String.format(Locale.US, "%.1f km", dist / 1000f)
+                String.format(Locale.forLanguageTag("id-ID"), "%.1f km", dist / 1000f)
             } else {
                 "${dist.toInt()} m"
             }
             val branchTag = config.label.trim().ifBlank { "Cabang" }
-            val text = if (inside) "Dalam Area $branchTag • $distLabel" else "Luar Area $branchTag • $distLabel"
+            val text = if (inside) {
+                "Dalam Area $branchTag • $distLabel"
+            } else {
+                "Jarak Anda $distLabel dari $branchTag"
+            }
             return GeofenceEvaluation(
                 isActive = true,
                 insideRadius = inside,

@@ -270,7 +270,7 @@ object BeautyFilterEngine {
         val yPlane = prep.yPlane
         val cbPlane = prep.cbPlane
         val crPlane = prep.crPlane
-        val outPixels = IntArray(count)
+        val outPixels = srcPixels
 
         // Precompute X interpolation coordinates for the shared guided grid once per column
         val gx0Arr = IntArray(width)
@@ -576,7 +576,11 @@ object BeautyFilterEngine {
             }
         }
 
-        val result = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val result = if (working.isMutable && working.config == Bitmap.Config.ARGB_8888) {
+            working
+        } else {
+            Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        }
         result.setPixels(outPixels, 0, width, 0, 0, width, height)
         return result
     }

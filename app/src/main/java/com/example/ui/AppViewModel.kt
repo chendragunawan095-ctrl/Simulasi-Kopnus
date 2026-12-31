@@ -119,7 +119,7 @@ class AppViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AppThemeStyle.CURVED_DYNAMIC)
 
     val batikMotif: StateFlow<BatikMotif> = prefsRepo.batikMotifFlow
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BatikMotif.KAWUNG)
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), BatikMotif.NONE)
 
     val adminRatePercent: StateFlow<Double> = prefsRepo.adminRatePercentFlow
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), DEFAULT_ADMIN_RATE_PERCENT)

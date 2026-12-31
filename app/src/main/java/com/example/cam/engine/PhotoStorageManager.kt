@@ -42,25 +42,31 @@ class PhotoStorageManager(private val context: Context) {
     ): SavedPhotoResult = withContext(Dispatchers.Default) {
         val targetEdge = DeviceCameraQualityHelper.computeSafeMaxEdge(qualitySettings.resolution.maxEdgePx)
         val jpegQuality = qualitySettings.safeJpegQuality
+        val decodeEdge = if (beautySettings.isEnabled) minOf(targetEdge, 2048) else targetEdge
 
-        val decoded = decodeSampledBitmap(jpegBytes, maxEdge = targetEdge)
-            ?: throw IllegalStateException("Gagal membaca gambar kamera")
+        val decoded = decodeSampledBitmap(
+            bytes = jpegBytes,
+            maxEdge = decodeEdge,
+            mutable = !beautySettings.isEnabled,
+        ) ?: throw IllegalStateException("Gagal membaca gambar kamera")
 
         val oriented = transformBitmap(decoded, rotationDegrees, mirrorHorizontally)
         if (oriented !== decoded) decoded.recycle()
 
-        // Run AI face-masked Frequency Separation retouching at crisp 2K resolution to avoid
-        // heavy GC/CPU spikes that stutter the live preview on first capture.
-        val beautyMaxEdge = minOf(targetEdge, 2048)
         val beautified = BeautyFilterEngine.applyBeautyWithFaceAi(
             context = context,
             source = oriented,
             settings = beautySettings,
-            maxDimension = if (beautySettings.isEnabled) beautyMaxEdge else targetEdge,
+            maxDimension = decodeEdge,
         )
         if (beautified !== oriented) oriented.recycle()
 
-        val stamped = StampRenderer.renderStamp(context, beautified, stampPayload)
+        val stamped = StampRenderer.renderStamp(
+            context = context,
+            baseBitmap = beautified,
+            payload = stampPayload,
+            mutateInPlace = true,
+        )
         if (stamped !== beautified) beautified.recycle()
 
         val outW = stamped.width
@@ -86,14 +92,23 @@ class PhotoStorageManager(private val context: Context) {
         )
     }
 
-    private fun decodeSampledBitmap(bytes: ByteArray, maxEdge: Int): Bitmap? {
+    private fun decodeSampledBitmap(
+        bytes: ByteArray,
+        maxEdge: Int,
+        mutable: Boolean = false,
+    ): Bitmap? {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         BitmapFactory.decodeByteArray(bytes, 0, bytes.size, bounds)
+        val sampleLimit = (maxEdge * 1.35f).toInt().coerceAtLeast(maxEdge)
         var sampleSize = 1
-        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > maxEdge * 2) {
+        while (maxOf(bounds.outWidth, bounds.outHeight) / sampleSize > sampleLimit) {
             sampleSize *= 2
         }
-        val opts = BitmapFactory.Options().apply { inSampleSize = sampleSize }
+        val opts = BitmapFactory.Options().apply {
+            inSampleSize = sampleSize
+            inPreferredConfig = Bitmap.Config.ARGB_8888
+            inMutable = mutable
+        }
         val raw = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, opts) ?: return null
         val largest = maxOf(raw.width, raw.height)
         return if (largest > maxEdge) {

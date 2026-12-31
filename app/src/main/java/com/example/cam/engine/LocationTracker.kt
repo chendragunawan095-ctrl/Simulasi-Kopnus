@@ -58,6 +58,8 @@ class LocationTracker(private val context: Context) {
     private var isTrackingLocation = false
     private var isTrackingCompass = false
     private var isTrackingGnss = false
+    @Volatile
+    private var compassPaused = false
     private var lastGeocodedLat: Double? = null
     private var lastGeocodedLon: Double? = null
     private var satellitesUsed = 0
@@ -127,6 +129,7 @@ class LocationTracker(private val context: Context) {
     }
 
     private fun updateHeadingFromMatrix() {
+        if (compassPaused) return
         val rotation = displayManager?.getDisplay(Display.DEFAULT_DISPLAY)?.rotation
             ?: Surface.ROTATION_0
         val (axisX, axisY) = when (rotation) {
@@ -241,6 +244,10 @@ class LocationTracker(private val context: Context) {
         if (!isTrackingLocation) {
             startTracking()
         }
+    }
+
+    fun setCompassPaused(paused: Boolean) {
+        compassPaused = paused
     }
 
     fun stopTracking() {

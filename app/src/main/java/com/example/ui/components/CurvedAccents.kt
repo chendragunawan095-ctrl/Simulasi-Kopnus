@@ -38,164 +38,27 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 /**
- * Pure Canvas Indonesian Batik watermark drawers:
- * - Kawung: Classic 4-petal interlocking rosette motif
- * - Parang: Iconic sweeping diagonal S-scroll ribbons
- * - Mega Mendung: Layered Cirebon cloud arcs
- * - Kawung & Parang: Subtle harmonious blend
+ * Kept as a lightweight no-op so all theme palettes and curved accents stay smooth
+ * without expensive per-frame Canvas Batik path rendering.
  */
+@Suppress("UNUSED_PARAMETER")
 fun DrawScope.drawBatikWatermark(
     motif: BatikMotif,
     color: Color,
     alpha: Float,
     tileSizeDp: Float = 56f
-) {
-    if (motif == BatikMotif.NONE || alpha <= 0.001f) return
-    when (motif) {
-        BatikMotif.KAWUNG -> drawKawungPattern(color.copy(alpha = alpha), tileSizeDp.dp.toPx())
-        BatikMotif.PARANG -> drawParangPattern(color.copy(alpha = alpha), tileSizeDp.dp.toPx())
-        BatikMotif.MEGA_MENDUNG -> drawMegaMendungPattern(color.copy(alpha = alpha), (tileSizeDp * 1.35f).dp.toPx())
-        BatikMotif.KAWUNG_PARANG -> {
-            drawParangPattern(color.copy(alpha = alpha * 0.65f), (tileSizeDp * 1.15f).dp.toPx())
-            drawKawungPattern(color.copy(alpha = alpha * 0.85f), tileSizeDp.dp.toPx())
-        }
-        BatikMotif.NONE -> Unit
-    }
-}
-
-private fun DrawScope.drawKawungPattern(color: Color, tile: Float) {
-    val w = size.width
-    val h = size.height
-    val stroke = Stroke(width = (tile * 0.032f).coerceAtLeast(1f))
-    val r = tile * 0.28f
-    val cols = (w / tile).toInt() + 2
-    val rows = (h / tile).toInt() + 2
-
-    for (row in -1..rows) {
-        for (col in -1..cols) {
-            val cx = col * tile + if (row % 2 == 0) 0f else tile * 0.5f
-            val cy = row * tile * 0.88f
-
-            // Four interlocking Kawung petals angled diagonally
-            for (k in 0 until 4) {
-                val angle = (k * 90.0 + 45.0) * PI / 180.0
-                val px = cx + cos(angle).toFloat() * r * 0.88f
-                val py = cy + sin(angle).toFloat() * r * 0.88f
-                drawCircle(
-                    color = color,
-                    radius = r * 0.62f,
-                    center = Offset(px, py),
-                    style = stroke
-                )
-            }
-            // Delicate inner center diamond dot
-            drawCircle(
-                color = color.copy(alpha = color.alpha * 1.25f),
-                radius = r * 0.14f,
-                center = Offset(cx, cy)
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawParangPattern(color: Color, tile: Float) {
-    val w = size.width
-    val h = size.height
-    val strokeW = (tile * 0.055f).coerceAtLeast(1.4f)
-    val bandGap = tile * 0.92f
-    val count = ((w + h) / bandGap).toInt() + 3
-
-    for (i in -2..count) {
-        val startX = i * bandGap - h * 0.5f
-        val path = Path()
-        val steps = ((h * 1.4f) / (tile * 0.55f)).toInt() + 2
-        for (s in 0..steps) {
-            val t = s * tile * 0.55f
-            val x = startX + t * 0.72f
-            val y = -h * 0.1f + t * 0.72f
-            if (s == 0) {
-                path.moveTo(x, y)
-            } else {
-                val ctrlX = x - tile * 0.30f
-                val ctrlY = y - tile * 0.04f
-                path.quadraticTo(ctrlX, ctrlY, x, y)
-            }
-        }
-        drawPath(
-            path = path,
-            color = color,
-            style = Stroke(width = strokeW, cap = StrokeCap.Round)
-        )
-
-        // Subtle accompanying parallel hairline ribbon
-        val thinPath = Path()
-        for (s in 0..steps) {
-            val t = s * tile * 0.55f
-            val x = startX + tile * 0.22f + t * 0.72f
-            val y = -h * 0.1f + t * 0.72f
-            if (s == 0) {
-                thinPath.moveTo(x, y)
-            } else {
-                thinPath.quadraticTo(x - tile * 0.26f, y - tile * 0.03f, x, y)
-            }
-        }
-        drawPath(
-            path = thinPath,
-            color = color.copy(alpha = color.alpha * 0.65f),
-            style = Stroke(width = strokeW * 0.5f, cap = StrokeCap.Round)
-        )
-    }
-}
-
-private fun DrawScope.drawMegaMendungPattern(color: Color, tile: Float) {
-    val w = size.width
-    val h = size.height
-    val rowHeight = tile * 0.68f
-    val rows = (h / rowHeight).toInt() + 2
-    val cols = (w / tile).toInt() + 2
-
-    for (row in -1..rows) {
-        val baseY = row * rowHeight
-        val xShift = if (row % 2 == 0) 0f else tile * 0.5f
-        for (col in -1..cols) {
-            val cx = col * tile + xShift
-            // 3 nested Cirebon cloud arcs per cluster
-            for (ring in 1..3) {
-                val rx = tile * 0.16f * ring
-                val ry = rowHeight * 0.22f * ring
-                val cloud = Path().apply {
-                    moveTo(cx - rx, baseY)
-                    cubicTo(
-                        cx - rx * 0.75f, baseY - ry * 1.15f,
-                        cx + rx * 0.75f, baseY - ry * 1.15f,
-                        cx + rx, baseY
-                    )
-                }
-                drawPath(
-                    path = cloud,
-                    color = color.copy(alpha = color.alpha * (1.15f - ring * 0.2f).coerceAtLeast(0.4f)),
-                    style = Stroke(width = (tile * 0.028f).coerceAtLeast(1.1f), cap = StrokeCap.Round)
-                )
-            }
-        }
-    }
-}
+) = Unit
 
 /**
- * Adds a delicate Indonesian Batik shadow watermark to any container background.
+ * Kept as a lightweight no-op to eliminate per-frame Batik watermark overhead.
  */
+@Suppress("UNUSED_PARAMETER")
 fun Modifier.batikWatermark(
     motif: BatikMotif,
     color: Color,
     alpha: Float = 0.055f,
     tileSizeDp: Float = 56f
-): Modifier = if (motif == BatikMotif.NONE || alpha <= 0.001f) {
-    this
-} else {
-    this.drawBehind {
-        drawBatikWatermark(motif = motif, color = color, alpha = alpha, tileSizeDp = tileSizeDp)
-    }
-}
+): Modifier = this
 
 /**
  * Reusable Curved Accent & Dynamic decorative primitives shared across

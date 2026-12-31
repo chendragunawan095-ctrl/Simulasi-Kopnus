@@ -1,4 +1,4 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Menghadirkan 7 Tema Global (Curved Dynamic, Batik Nusantara, Executive Glass, Royal Emerald, Soft Clay, Midnight Gold, dan Aurora Ocean) yang langsung diterapkan seragam ke seluruh halaman dan sub-aplikasi (KopnusForm, KopnusCam, dan Kopnus Scan).
-- Menambahkan bayang-bayang motif Batik Indonesia (Kawung, Parang, Mega Mendung, dan Kawung & Parang) yang tampil halus di seluruh latar, header, Login AO, animasi transisi, dan sub-aplikasi, serta dapat dipilih atau dimatikan lewat Setelan → Aplikasi & Cadangan.
-- Mempertahankan sapaan suara wanita Bahasa Indonesia dengan iringan ringtone lembut dan animasi penuh layar saat login maupun logout berhasil.
+- Menghapus menu dan render bayang-bayang motif Batik Indonesia agar aplikasi terasa jauh lebih ringan, sementara seluruh 7 Tema Global tetap tersedia lengkap di semua halaman dan sub-aplikasi.
+- Mengoptimalkan proses pengambilan foto Kopnus Cam (pengurangan beban memori, jeda sementara preview & kompas saat memotret, dan kualitas default 2K / 92%) untuk mencegah patah-patah atau freeze saat awal digunakan.
+- Mengubah keterangan luar area cabang pada stempel Kopnus Cam menjadi format "Jarak Anda 3,2 km dari KC BUNGO" dengan tanda koma desimal Indonesia.

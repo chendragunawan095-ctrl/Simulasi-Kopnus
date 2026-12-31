@@ -257,12 +257,15 @@ fun CameraScreen(
     var countdownRemaining by remember { mutableStateOf(0) }
     var previewScaleMode by remember { mutableStateOf(StampPreviewScaleMode.MINI) }
     var quickDockMode by remember { mutableStateOf(QuickDockMode.BEAUTY) }
+    var isShutterPending by remember { mutableStateOf(false) }
+    val isCaptureBusy = isShutterPending || uiState.isCapturing
     val isDispatchingCapture = remember { java.util.concurrent.atomic.AtomicBoolean(false) }
+    val mainExecutor = remember(context) { ContextCompat.getMainExecutor(context) }
 
     val captureExecutor = remember {
         Executors.newSingleThreadExecutor { runnable ->
             Thread {
-                Process.setThreadPriority(Process.THREAD_PRIORITY_LESS_FAVORABLE)
+                Process.setThreadPriority(Process.THREAD_PRIORITY_DEFAULT)
                 runnable.run()
             }.apply {
                 name = "KopnusCamCapture"
@@ -272,10 +275,11 @@ fun CameraScreen(
     }
 
     // Pre-warm bundled ML Kit face detector once in the background after preview opens
-    // so the very first shutter tap never stalls loading native models.
+    // so the very first shutter tap never stalls loading native models, without competing
+    // against initial CameraX bind and EGL shader compilation.
     LaunchedEffect(hasCameraPermission) {
         if (hasCameraPermission) {
-            delay(500L)
+            delay(900L)
             kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.Default) {
                 com.example.cam.engine.FaceMaskEngine.warmUp()
             }
@@ -305,7 +309,8 @@ fun CameraScreen(
 
     val performCapture: () -> Unit = {
         val cap = imageCapture
-        if (cap != null && !uiState.isCapturing && !cameraUnavailable && isDispatchingCapture.compareAndSet(false, true)) {
+        if (cap != null && !isCaptureBusy && !cameraUnavailable && isDispatchingCapture.compareAndSet(false, true)) {
+            isShutterPending = true
             if (uiState.stamp.shutterFeedback) {
                 val hapticConst = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
                     HapticFeedbackConstants.CONFIRM
@@ -326,10 +331,12 @@ fun CameraScreen(
                         image.close()
                         isDispatchingCapture.set(false)
                         onPhotoCaptured(bytes, rotation, uiState.isFrontCamera)
+                        mainExecutor.execute { isShutterPending = false }
                     }
 
                     override fun onError(exception: ImageCaptureException) {
                         isDispatchingCapture.set(false)
+                        mainExecutor.execute { isShutterPending = false }
                         onCameraError(exception.localizedMessage ?: "Gagal mengambil foto")
                     }
                 },
@@ -642,6 +649,7 @@ fun CameraScreen(
                         previewWidthPx = w
                         previewHeightPx = h
                     },
+                    isPaused = isCaptureBusy,
                     modifier = Modifier.fillMaxSize(),
                 )
             }
@@ -849,8 +857,8 @@ fun CameraScreen(
                 )
             }
 
-            // Processing overlay while beautifying & burning stamp
-            if (uiState.isCapturing) {
+            // Processing overlay shown immediately on shutter tap until save completes
+            if (isCaptureBusy) {
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -873,7 +881,11 @@ fun CameraScreen(
                                 modifier = Modifier.size(22.dp),
                             )
                             Text(
-                                text = stringResource(R.string.processing_photo),
+                                text = if (uiState.isCapturing) {
+                                    stringResource(R.string.processing_photo)
+                                } else {
+                                    "Mengambil foto…"
+                                },
                                 style = MaterialTheme.typography.bodyMedium,
                                 color = PureIvory,
                             )
@@ -1231,7 +1243,7 @@ fun CameraScreen(
 
                 // Primary Shutter Button
                 val shutterScale by animateFloatAsState(
-                    targetValue = if (uiState.isCapturing) 0.9f else 1f,
+                    targetValue = if (isCaptureBusy) 0.9f else 1f,
                     animationSpec = spring(dampingRatio = 0.6f),
                     label = "shutter_scale",
                 )
@@ -1245,7 +1257,7 @@ fun CameraScreen(
                         .padding(5.dp)
                         .clip(CircleShape)
                         .background(if (isFakeBlocked) Color(0xFFEF4444).copy(alpha = 0.25f) else PureIvory)
-                        .clickable(enabled = !uiState.isCapturing && !cameraUnavailable) {
+                        .clickable(enabled = !isCaptureBusy && !cameraUnavailable) {
                             if (countdownRemaining > 0) {
                                 countdownRemaining = 0
                             } else if (uiState.timerOption.seconds > 0) {
@@ -1257,7 +1269,7 @@ fun CameraScreen(
                         .testTag("shutter_button"),
                     contentAlignment = Alignment.Center,
                 ) {
-                    if (uiState.isCapturing) {
+                    if (isCaptureBusy) {
                         CircularProgressIndicator(
                             color = PosOrange,
                             strokeWidth = 3.dp,

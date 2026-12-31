@@ -21,9 +21,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.Palette
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
@@ -45,9 +42,10 @@ import com.example.ui.theme.LocalAppThemeConfig
 import com.example.ui.theme.palette
 
 /**
- * Global Theme & Indonesian Batik shadow selector inside Setelan -> Aplikasi & Cadangan.
+ * Global Theme selector inside Setelan -> Aplikasi & Cadangan.
  * Immediately updates main app screens AND all sub-apps (KopnusForm, KopnusCam, Kopnus Scan).
  */
+@Suppress("UNUSED_PARAMETER")
 @Composable
 fun ThemeAndBatikPickerCard(
     onSelectThemeStyle: (AppThemeStyle) -> Unit,
@@ -95,7 +93,7 @@ fun ThemeAndBatikPickerCard(
                 }
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Tema Global & Batik Indonesia",
+                        text = "Tema Global",
                         style = MaterialTheme.typography.titleMedium,
                         fontWeight = FontWeight.Bold
                     )
@@ -122,8 +120,8 @@ fun ThemeAndBatikPickerCard(
                         accentColor = activePalette.batikHeaderColor,
                         glowColor = activePalette.accent,
                         strength = 0.9f,
-                        batikMotif = config.batikMotif,
-                        batikAlpha = 0.14f
+                        batikMotif = BatikMotif.NONE,
+                        batikAlpha = 0f
                     )
                     .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
@@ -140,7 +138,7 @@ fun ThemeAndBatikPickerCard(
                             color = Color.White
                         )
                         Text(
-                            text = "Motif: ${config.batikMotif.label} • ${if (config.darkMode) "Gelap" else "Terang"}",
+                            text = "Tema Aktif • ${if (config.darkMode) "Mode Gelap" else "Mode Terang"}",
                             style = MaterialTheme.typography.labelSmall,
                             color = Color.White.copy(alpha = 0.85f)
                         )
@@ -214,12 +212,6 @@ fun ThemeAndBatikPickerCard(
                                         .background(
                                             Brush.linearGradient(listOf(preview.heroDark, preview.heroLight))
                                         )
-                                        .batikWatermark(
-                                            motif = style.defaultBatik,
-                                            color = preview.batikHeaderColor,
-                                            alpha = 0.18f,
-                                            tileSizeDp = 24f
-                                        )
                                 ) {
                                     Box(
                                         modifier = Modifier
@@ -268,49 +260,6 @@ fun ThemeAndBatikPickerCard(
                 }
             }
 
-            HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
-
-            // Indonesian Batik shadow motif selector
-            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                Text(
-                    text = "Bayang-bayang Batik Indonesia",
-                    style = MaterialTheme.typography.labelLarge,
-                    fontWeight = FontWeight.SemiBold,
-                    color = MaterialTheme.colorScheme.onSurface
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    BatikMotif.entries.forEach { motif ->
-                        val selected = config.batikMotif == motif
-                        FilterChip(
-                            selected = selected,
-                            onClick = { onSelectBatikMotif(motif) },
-                            label = {
-                                Text(
-                                    text = motif.label,
-                                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                                    maxLines = 1
-                                )
-                            },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = activePalette.heroMid,
-                                selectedLabelColor = Color.White
-                            ),
-                            shape = RoundedCornerShape(999.dp),
-                            modifier = Modifier.testTag("batik_motif_${motif.id}")
-                        )
-                    }
-                }
-                Text(
-                    text = config.batikMotif.shortDesc,
-                    style = MaterialTheme.typography.bodySmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
-                )
-            }
             Spacer(Modifier.height(0.dp))
         }
     }

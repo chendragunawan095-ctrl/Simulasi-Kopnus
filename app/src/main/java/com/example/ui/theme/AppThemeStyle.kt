@@ -22,8 +22,7 @@ enum class BatikMotif(
     KAWUNG_PARANG("kawung_parang", "Kawung & Parang", "Paduan elegan Nusantara");
 
     companion object {
-        fun fromId(id: String?): BatikMotif =
-            entries.firstOrNull { it.id.equals(id, ignoreCase = true) } ?: KAWUNG
+        fun fromId(id: String?): BatikMotif = NONE
     }
 }
 
@@ -41,13 +40,13 @@ enum class AppThemeStyle(
         id = "curved_dynamic",
         displayName = "Curved Dynamic",
         subtitle = "Navy & Oranye Kopnuspos modern",
-        defaultBatik = BatikMotif.KAWUNG
+        defaultBatik = BatikMotif.NONE
     ),
     BATIK_NUSANTARA(
         id = "batik_nusantara",
         displayName = "Batik Nusantara",
-        subtitle = "Sogan hangat, emas & Kawung-Parang",
-        defaultBatik = BatikMotif.KAWUNG_PARANG
+        subtitle = "Sogan hangat & aksen emas elegan",
+        defaultBatik = BatikMotif.NONE
     ),
     EXECUTIVE_GLASS(
         id = "executive_glass",
@@ -59,7 +58,7 @@ enum class AppThemeStyle(
         id = "royal_emerald",
         displayName = "Royal Emerald",
         subtitle = "Hijau zamrud & aksen emas hangat",
-        defaultBatik = BatikMotif.MEGA_MENDUNG
+        defaultBatik = BatikMotif.NONE
     ),
     SOFT_CLAY(
         id = "soft_clay",
@@ -71,13 +70,13 @@ enum class AppThemeStyle(
         id = "midnight_gold",
         displayName = "Midnight Gold",
         subtitle = "Hitam kebiruan & emas sampanye",
-        defaultBatik = BatikMotif.KAWUNG
+        defaultBatik = BatikMotif.NONE
     ),
     AURORA_OCEAN(
         id = "aurora_ocean",
         displayName = "Aurora Ocean",
-        subtitle = "Biru safir, toska & gelombang awan",
-        defaultBatik = BatikMotif.MEGA_MENDUNG
+        subtitle = "Biru safir, toska & gelombang",
+        defaultBatik = BatikMotif.NONE
     );
 
     companion object {
@@ -115,7 +114,7 @@ data class AppPalette(
 
 data class ThemeConfig(
     val style: AppThemeStyle = AppThemeStyle.CURVED_DYNAMIC,
-    val batikMotif: BatikMotif = BatikMotif.KAWUNG,
+    val batikMotif: BatikMotif = BatikMotif.NONE,
     val darkMode: Boolean = false
 )
 

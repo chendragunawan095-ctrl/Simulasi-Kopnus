@@ -85,7 +85,7 @@ object FaceMaskEngine {
         if (!warmedUp.compareAndSet(false, true)) return
         runCatching {
             val detector = getDetector()
-            val tiny = Bitmap.createBitmap(64, 64, Bitmap.Config.ARGB_8888)
+            val tiny = Bitmap.createBitmap(128, 128, Bitmap.Config.ARGB_8888)
             val image = InputImage.fromBitmap(tiny, 0)
             detector.process(image)
                 .addOnCompleteListener {
@@ -327,19 +327,13 @@ object FaceMaskEngine {
         }
 
         val count = maskW * maskH
-        val faceOvalMask = extractChannelAlpha(faceOvalBmp, count)
-        val protectMask = extractChannelAlpha(protectBmp, count)
-        val eyeDetailMask = extractChannelAlpha(eyeBmp, count)
-        val browDetailMask = extractChannelAlpha(browBmp, count)
-        val underEyeMask = extractChannelAlpha(underEyeBmp, count)
-        val lipMask = extractChannelAlpha(lipBmp, count)
-
-        faceOvalBmp.recycle()
-        protectBmp.recycle()
-        eyeBmp.recycle()
-        browBmp.recycle()
-        underEyeBmp.recycle()
-        lipBmp.recycle()
+        val alphaScratch = IntArray(count)
+        val faceOvalMask = extractChannelAlphaAndRecycle(faceOvalBmp, count, alphaScratch)
+        val protectMask = extractChannelAlphaAndRecycle(protectBmp, count, alphaScratch)
+        val eyeDetailMask = extractChannelAlphaAndRecycle(eyeBmp, count, alphaScratch)
+        val browDetailMask = extractChannelAlphaAndRecycle(browBmp, count, alphaScratch)
+        val underEyeMask = extractChannelAlphaAndRecycle(underEyeBmp, count, alphaScratch)
+        val lipMask = extractChannelAlphaAndRecycle(lipBmp, count, alphaScratch)
 
         if (validFaceCount == 0) return null
 
@@ -522,11 +516,15 @@ object FaceMaskEngine {
         }
     }
 
-    private fun extractChannelAlpha(bmp: Bitmap, count: Int): FloatArray {
-        val px = IntArray(count)
-        bmp.getPixels(px, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+    private fun extractChannelAlphaAndRecycle(
+        bmp: Bitmap,
+        count: Int,
+        scratch: IntArray,
+    ): FloatArray {
+        bmp.getPixels(scratch, 0, bmp.width, 0, 0, bmp.width, bmp.height)
+        bmp.recycle()
         return FloatArray(count) { i ->
-            ((px[i] ushr 24) and 0xFF) / 255f
+            ((scratch[i] ushr 24) and 0xFF) / 255f
         }
     }
 

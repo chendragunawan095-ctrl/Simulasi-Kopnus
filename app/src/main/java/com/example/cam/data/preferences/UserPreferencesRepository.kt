@@ -119,9 +119,9 @@ class UserPreferencesRepository(private val context: Context) {
             ),
             photoQuality = PhotoQualitySettings(
                 resolution = PhotoResolutionOption.fromId(
-                    prefs[Keys.PHOTO_RESOLUTION] ?: PhotoResolutionOption.MAX_DEVICE.id,
+                    prefs[Keys.PHOTO_RESOLUTION] ?: PhotoResolutionOption.HIGH_2K.id,
                 ),
-                jpegQuality = (prefs[Keys.PHOTO_JPEG_QUALITY] ?: 100).coerceIn(70, 100),
+                jpegQuality = (prefs[Keys.PHOTO_JPEG_QUALITY] ?: 92).coerceIn(70, 100),
             ),
             hasSeenWelcomePrompt = prefs[Keys.WELCOME_SEEN] ?: false,
         )

@@ -46,12 +46,17 @@ fun BeautyCameraPreview(
     isComparingOriginal: Boolean,
     onSurfaceProviderReady: (Preview.SurfaceProvider) -> Unit,
     onFrameGeometryChanged: (viewWidth: Int, viewHeight: Int) -> Unit,
+    isPaused: Boolean = false,
     modifier: Modifier = Modifier,
 ) {
     val controller = remember { BeautyGlTextureController(onSurfaceProviderReady, onFrameGeometryChanged) }
 
     LaunchedEffect(beauty, isComparingOriginal) {
         controller.updateBeauty(beauty, isComparingOriginal)
+    }
+
+    LaunchedEffect(isPaused) {
+        controller.setPaused(isPaused)
     }
 
     DisposableEffect(controller) {
@@ -83,6 +88,9 @@ private class BeautyGlTextureController(
 
     @Volatile
     private var released = false
+
+    @Volatile
+    private var paused = false
 
     private val framePending = AtomicBoolean(false)
     private val redrawPending = AtomicBoolean(false)
@@ -155,14 +163,27 @@ private class BeautyGlTextureController(
     private val vertexBuffer: FloatBuffer = createFloatBuffer(QUAD_VERTICES)
     private val texCoordBuffer: FloatBuffer = createFloatBuffer(QUAD_TEX_COORDS)
 
+    fun setPaused(value: Boolean) {
+        val wasPaused = paused
+        paused = value
+        if (wasPaused && !value) {
+            renderHandler?.post {
+                if (!released && !paused && eglSurface != EGL14.EGL_NO_SURFACE) {
+                    drawFrame(updateTex = true)
+                }
+            }
+        }
+    }
+
     fun updateBeauty(beauty: BeautySettings, isComparing: Boolean) {
         currentBeauty = beauty
         comparingOriginal = isComparing
+        if (paused) return
         // Coalesce rapid slider drags into a single redraw so rendering stays responsive
         if (redrawPending.compareAndSet(false, true)) {
             renderHandler?.post {
                 redrawPending.set(false)
-                if (!released && eglSurface != EGL14.EGL_NO_SURFACE) {
+                if (!released && !paused && eglSurface != EGL14.EGL_NO_SURFACE) {
                     drawFrame(updateTex = false)
                 }
             }
@@ -234,11 +255,12 @@ private class BeautyGlTextureController(
             val camTex = SurfaceTexture(oesTextureId).apply {
                 setDefaultBufferSize(bufferWidth, bufferHeight)
                 setOnFrameAvailableListener({
+                    if (paused) return@setOnFrameAvailableListener
                     // Drop duplicate wakeups while previous frame is still executing
                     if (framePending.compareAndSet(false, true)) {
                         renderHandler?.post {
                             framePending.set(false)
-                            if (!released && eglSurface != EGL14.EGL_NO_SURFACE) {
+                            if (!released && !paused && eglSurface != EGL14.EGL_NO_SURFACE) {
                                 drawFrame(updateTex = true)
                             }
                         }

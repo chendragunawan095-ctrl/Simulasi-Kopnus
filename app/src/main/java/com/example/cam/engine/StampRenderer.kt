@@ -150,8 +150,17 @@ object StampRenderer {
         return drawWordmark(canvas, wordmark, centerX - totalW / 2f, top, heightPx, onDarkPill)
     }
 
-    fun renderStamp(context: Context, baseBitmap: Bitmap, payload: StampPayload): Bitmap {
-        val output = baseBitmap.copy(Bitmap.Config.ARGB_8888, true)
+    fun renderStamp(
+        context: Context,
+        baseBitmap: Bitmap,
+        payload: StampPayload,
+        mutateInPlace: Boolean = false,
+    ): Bitmap {
+        val output = if (mutateInPlace && baseBitmap.isMutable && baseBitmap.config == Bitmap.Config.ARGB_8888) {
+            baseBitmap
+        } else {
+            baseBitmap.copy(Bitmap.Config.ARGB_8888, true)
+        }
         val canvas = Canvas(output)
         val w = output.width.toFloat()
         val h = output.height.toFloat()

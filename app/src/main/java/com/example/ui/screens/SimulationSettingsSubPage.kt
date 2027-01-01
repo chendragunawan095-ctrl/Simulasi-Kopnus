@@ -81,6 +81,12 @@ internal fun SimulationSettingsSubPage(
     var draftDsr by remember(formulaConfig.maxDsrPercent) {
         mutableStateOf(formatCleanDecimal(formulaConfig.maxDsrPercent))
     }
+    var draftPlatinumDsr by remember(formulaConfig.platinumMaxDsrPercent) {
+        mutableStateOf(formatCleanDecimal(formulaConfig.platinumMaxDsrPercent))
+    }
+    var draftPlatinumPlusDsr by remember(formulaConfig.platinumPlusMaxDsrPercent) {
+        mutableStateOf(formatCleanDecimal(formulaConfig.platinumPlusMaxDsrPercent))
+    }
     var draftRounding by remember(formulaConfig.ageRoundingMonths) {
         mutableStateOf(formulaConfig.ageRoundingMonths.toString())
     }
@@ -125,6 +131,8 @@ internal fun SimulationSettingsSubPage(
 
     fun buildUpdatedConfig(): LoanFormulaConfig {
         val dsr = LoanCalculator.parsePercent(draftDsr)?.coerceIn(10.0, 100.0) ?: draftConfig.maxDsrPercent
+        val platDsr = LoanCalculator.parsePercent(draftPlatinumDsr)?.coerceIn(10.0, 100.0) ?: draftConfig.platinumMaxDsrPercent
+        val platPlusDsr = LoanCalculator.parsePercent(draftPlatinumPlusDsr)?.coerceIn(10.0, 100.0) ?: draftConfig.platinumPlusMaxDsrPercent
         val rounding = draftRounding.toIntOrNull()?.coerceIn(1, 12) ?: draftConfig.ageRoundingMonths
         val blockMonths = draftBlockMonths.toIntOrNull()?.coerceIn(0, 12) ?: draftConfig.defaultBlockMonths
         val stamp = draftStamp.filter { it.isDigit() }.toLongOrNull() ?: draftConfig.defaultStampAmount
@@ -133,6 +141,8 @@ internal fun SimulationSettingsSubPage(
 
         var updated = draftConfig.copy(
             maxDsrPercent = dsr,
+            platinumMaxDsrPercent = platDsr,
+            platinumPlusMaxDsrPercent = platPlusDsr,
             ageRoundingMonths = rounding,
             defaultBlockMonths = blockMonths,
             defaultStampAmount = stamp,
@@ -193,11 +203,32 @@ internal fun SimulationSettingsSubPage(
                             modifier = Modifier.weight(1f),
                         )
                         CompactNumberField(
-                            label = "Batas DSR (%)",
+                            label = "DSR Regular (%)",
                             value = draftDsr,
                             onValueChange = { draftDsr = it },
                             isDecimal = true,
                             testTag = "rule_dsr_input",
+                            modifier = Modifier.weight(1f),
+                        )
+                    }
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(10.dp),
+                    ) {
+                        CompactNumberField(
+                            label = "DSR Platinum (%)",
+                            value = draftPlatinumDsr,
+                            onValueChange = { draftPlatinumDsr = it },
+                            isDecimal = true,
+                            testTag = "rule_platinum_dsr_input",
+                            modifier = Modifier.weight(1f),
+                        )
+                        CompactNumberField(
+                            label = "DSR Plat.+ (%)",
+                            value = draftPlatinumPlusDsr,
+                            onValueChange = { draftPlatinumPlusDsr = it },
+                            isDecimal = true,
+                            testTag = "rule_platinum_plus_dsr_input",
                             modifier = Modifier.weight(1f),
                         )
                     }
@@ -283,7 +314,7 @@ internal fun SimulationSettingsSubPage(
                         )
                     }
                     Text(
-                        text = "Catatan: usia masuk dikunci ketat sesuai batas minimal (termasuk bulan untuk Janda 39 thn 9 bln & Asabri/Taspen untuk Sendiri). Usia 77–78 thn beririsan antara Platinum dan Platinum Plus.",
+                        text = "Catatan: usia masuk dikunci ketat sesuai batas minimal (Sendiri Asabri 53 thn, Taspen 55 thn, Janda 45 thn, Duda 50 thn). Usia 77–78 thn beririsan antara Platinum dan Platinum Plus.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
@@ -545,7 +576,7 @@ internal fun SimulationSettingsSubPage(
             onDismissRequest = { showResetConfirm = false },
             title = { Text("Reset Rumus ke Standar?") },
             text = {
-                Text("Biaya administrasi (4%), batas usia ketat Regular/Platinum/Platinum Plus (termasuk Asabri 53 thn, Taspen 55 thn, Janda 39 thn 9 bln, Duda 50 thn), buffer tenor (3 bln Regular & Platinum; 0 bln Platinum Plus), DSR (95%), dan tabel suku bunga normal akan dikembalikan ke standar awal.")
+                Text("Biaya administrasi (4%), batas usia ketat Regular/Platinum/Platinum Plus (Asabri 53 thn, Taspen 55 thn, Janda 45 thn, Duda 50 thn), tenor maks (Regular Sendiri 240 bln, Janda/Duda 180 bln, Platinum 69 bln, Platinum Plus 60 bln), buffer tenor (3 bln Regular & Platinum; 0 bln Platinum Plus), DSR (95% Regular & Platinum; 90% Platinum Plus), dan tabel SBDP terbaru akan dikembalikan ke standar resmi.")
             },
             confirmButton = {
                 TextButton(

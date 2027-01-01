@@ -60,5 +60,21 @@ class ExampleRobolectricTest {
     assertEquals(0.92, restored.resolveRatePercent(PensionType.SENDIRI, LoanProgram.NEW, ProductTier.REGULAR)!!, 0.0001)
     assertNull(restored.resolveRatePercent(PensionType.SENDIRI, LoanProgram.MIKRO, ProductTier.PLATINUM_PLUS))
   }
+
+  @Test
+  fun loanFormulaConfig_migratesLegacySchemaV1ToOfficialV2Defaults() {
+    val legacyJson = """{"maxDsrPercent":95,"promoEnabled":true,"promoRatePercent":0.79,"promoLabel":"Promo Lama","jandaRules":{"regular":{"minEntry":39,"minEntryMonths":9,"maxEntry":73,"targetAge":80,"bufferMonths":3,"maxTenor":180}}}"""
+    val migrated = LoanFormulaConfig.fromJsonString(legacyJson)
+    assertEquals(45, migrated.jandaRules.regular.minEntryAgeYears)
+    assertEquals(0, migrated.jandaRules.regular.minEntryAgeMonths)
+    assertEquals(90.0, migrated.platinumPlusMaxDsrPercent, 0.001)
+    assertEquals(69, migrated.sendiriRules.platinum.maxTenorMonths)
+    assertEquals(60, migrated.sendiriRules.platinumPlus.maxTenorMonths)
+    assertEquals(180, migrated.dudaRules.regular.maxTenorMonths)
+    assertEquals(1.15, migrated.resolveRatePercent(PensionType.SENDIRI, LoanProgram.NEW, ProductTier.PLATINUM)!!, 0.0001)
+    assertEquals(1.00, migrated.resolveRatePercent(PensionType.JANDA, LoanProgram.NEW, ProductTier.REGULAR)!!, 0.0001)
+    assertTrue(migrated.promoEnabled)
+    assertEquals(0.79, migrated.promoRatePercent, 0.0001)
+  }
 }
 

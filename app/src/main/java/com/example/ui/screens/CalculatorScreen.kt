@@ -117,6 +117,7 @@ fun CalculatorScreen(
     livePreview: LivePreview,
     adminRatePercent: Double,
     formulaConfig: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
+    insuranceTables: com.example.domain.InsuranceTableMap = com.example.domain.DefaultInsuranceTables.DEFAULT_TABLES,
     isScanningKtp: Boolean,
     onOpenKtpCamera: () -> Unit,
     onCameraPermissionDenied: () -> Unit,
@@ -183,7 +184,7 @@ fun CalculatorScreen(
                     rule = rule,
                     livePreview = livePreview,
                     adminRatePercent = adminRatePercent,
-                    maxDsrPercent = formulaConfig.maxDsrPercent
+                    maxDsrPercent = livePreview.maxDsrPercent
                 )
             }
 
@@ -309,6 +310,47 @@ fun CalculatorScreen(
                                     text = "Program Mikro tidak tersedia untuk tier Platinum Plus.",
                                     style = MaterialTheme.typography.labelSmall,
                                     color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                            AnimatedVisibility(visible = form.loanProgram == LoanProgram.MIKRO) {
+                                val remMacroInt = form.remainingMacroTenorText.trim().toIntOrNull()
+                                val mikroTooShort = form.remainingMacroTenorText.isNotBlank() && (remMacroInt == null || remMacroInt <= 1)
+                                val activeTenorNow = if (form.inputMode == InputMode.AUTO) rule?.transactionMaxTenor else form.manualTenorText.trim().toIntOrNull()
+                                val mikroCapNow = remMacroInt?.takeIf { it > 1 }?.let { r ->
+                                    val h1 = r - 1
+                                    rule?.let { minOf(it.transactionMaxTenor, h1) } ?: h1
+                                }
+                                val mikroExceedsNow = mikroCapNow != null && activeTenorNow != null && activeTenorNow > mikroCapNow
+                                OutlinedTextField(
+                                    value = form.remainingMacroTenorText,
+                                    onValueChange = { raw ->
+                                        onUpdateForm { it.copy(remainingMacroTenorText = raw.filter(Char::isDigit).take(3)) }
+                                    },
+                                    isError = mikroTooShort || mikroExceedsNow,
+                                    label = { Text("Sisa Jangka Waktu Makro (bln)") },
+                                    supportingText = {
+                                        Text(
+                                            when {
+                                                mikroTooShort ->
+                                                    "Sisa tenor Makro minimal 2 bulan agar produk Mikro dapat diambil (ketentuan maks. H-1 bulan)."
+                                                mikroExceedsNow && form.inputMode == InputMode.AUTO ->
+                                                    "Tenor otomatis ($activeTenorNow bln) melebihi maks. Mikro ($mikroCapNow bln). Ubah ke Input Manual."
+                                                mikroExceedsNow ->
+                                                    "Tenor manual ($activeTenorNow bln) melebihi maks. Mikro ($mikroCapNow bln, H-1 dari $remMacroInt bln)."
+                                                mikroCapNow != null ->
+                                                    "Maks. tenor Mikro: $mikroCapNow bln (H-1 dari $remMacroInt bln). Total angsuran Makro + Mikro maks. DSR ${LoanCalculator.formatAdminRate(livePreview.maxDsrPercent)}%."
+                                                else ->
+                                                    "Maks. tenor Mikro = H-1 bulan dari sisa tenor Makro. Total angsuran Makro + Mikro sesuai maks. DSR ${LoanCalculator.formatAdminRate(livePreview.maxDsrPercent)}%."
+                                            }
+                                        )
+                                    },
+                                    singleLine = true,
+                                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                                    shape = RoundedCornerShape(12.dp),
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(top = 4.dp)
+                                        .testTag("mikro_remaining_macro_tenor_input")
                                 )
                             }
                         }
@@ -681,7 +723,9 @@ fun CalculatorScreen(
                                         formulaConfig.entryAgeValidationMessage(
                                             type = form.pensionType,
                                             age = it,
-                                            institution = form.pensionInstitution
+                                            institution = form.pensionInstitution,
+                                            preferredTier = form.selectedTier,
+                                            tables = insuranceTables,
                                         )
                                     } ?: "Usia atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi."
                                     Text(
@@ -741,6 +785,38 @@ fun CalculatorScreen(
                                     .testTag("insurance_rate_input")
                             )
                         }
+                        if (form.inputMode == InputMode.MANUAL && rule != null) {
+                            val reqTenor = form.manualTenorText.trim().toIntOrNull()
+                            val remMacro = if (form.loanProgram == LoanProgram.MIKRO) {
+                                form.remainingMacroTenorText.trim().toIntOrNull()?.takeIf { it > 1 }
+                            } else null
+                            val mikroCap = remMacro?.minus(1)
+                            val effMax = if (mikroCap != null) minOf(rule.transactionMaxTenor, mikroCap) else rule.transactionMaxTenor
+                            if (reqTenor != null && reqTenor > effMax) {
+                                val src = if (mikroCap != null && mikroCap < rule.transactionMaxTenor) {
+                                    com.example.domain.TenorLimitSource.MIKRO_H_MINUS_1
+                                } else {
+                                    rule.tenorLimitSource
+                                }
+                                Text(
+                                    text = LoanCalculator.describeTenorLimitReason(
+                                        pensionType = form.pensionType,
+                                        rule = rule,
+                                        effectiveMaxTenor = effMax,
+                                        requestedTenor = reqTenor,
+                                        source = src,
+                                        remainingMacroMonths = remMacro,
+                                        isAutoMode = false,
+                                    ),
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = MaterialTheme.colorScheme.error,
+                                    modifier = Modifier
+                                        .padding(horizontal = 4.dp)
+                                        .testTag("manual_tenor_error_text")
+                                )
+                            }
+                        }
                     }
                 }
             }
@@ -761,7 +837,7 @@ fun CalculatorScreen(
                         SectionHeader(
                             stepNumber = "3",
                             title = "Nominal Pinjaman & Potongan",
-                            subtitle = "Admin ${LoanCalculator.formatAdminRate(adminRatePercent)}% • Maks DSR ${LoanCalculator.formatAdminRate(formulaConfig.maxDsrPercent)}% (bunga flat)"
+                            subtitle = "Admin ${LoanCalculator.formatAdminRate(adminRatePercent)}% • Maks DSR ${LoanCalculator.formatAdminRate(livePreview.maxDsrPercent)}% (bunga flat)"
                         )
 
                         MoneyInputField(
@@ -780,6 +856,24 @@ fun CalculatorScreen(
                                 placeholder = "Rp. 150.000.000",
                                 testTag = "plafond_input"
                             )
+                            livePreview.maxPlafondCap?.let { cap ->
+                                val bracket = livePreview.plafondCapLabel.ifBlank {
+                                    "${rule?.productTier?.label ?: ""} • ${form.loanProgram.label}"
+                                }
+                                Text(
+                                    text = if (livePreview.isOverPlafondCap) {
+                                        "Melebihi batas $bracket (maks. ${LoanCalculator.formatRupiahWithPrefix(cap.toDouble())})."
+                                    } else {
+                                        "Batas $bracket: maks. ${LoanCalculator.formatRupiahWithPrefix(cap.toDouble())}"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = if (livePreview.isOverPlafondCap) FontWeight.Bold else FontWeight.Medium,
+                                    color = if (livePreview.isOverPlafondCap) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
+                                    modifier = Modifier
+                                        .padding(start = 4.dp)
+                                        .testTag("plafond_cap_info_text")
+                                )
+                            }
                             Row(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -1054,10 +1148,21 @@ fun CalculatorScreen(
                                     color = fgColor
                                 )
                                 Text(
-                                    text = "Rasio: ${"%.1f".format(livePreview.dsrRatio * 100f)}% (maks ${LoanCalculator.formatAdminRate(formulaConfig.maxDsrPercent)}%)",
+                                    text = "Rasio: ${"%.1f".format(livePreview.dsrRatio * 100f)}% (maks ${LoanCalculator.formatAdminRate(livePreview.maxDsrPercent)}%)",
                                     style = MaterialTheme.typography.bodySmall,
                                     fontWeight = FontWeight.Bold,
                                     color = fgColor
+                                )
+                            }
+                            if (isOver) {
+                                val tierText = if (livePreview.tierLabel.isNotBlank()) " produk ${livePreview.tierLabel}" else ""
+                                val mikroText = if (form.loanProgram == LoanProgram.MIKRO) " (total Makro + Mikro)" else ""
+                                Text(
+                                    text = "Melebihi batas DSR ${LoanCalculator.formatAdminRate(livePreview.maxDsrPercent)}%$tierText$mikroText. Turunkan plafond atau perpanjang tenor.",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    fontWeight = FontWeight.Bold,
+                                    color = fgColor,
+                                    modifier = Modifier.testTag("dsr_over_limit_hint")
                                 )
                             }
                         }

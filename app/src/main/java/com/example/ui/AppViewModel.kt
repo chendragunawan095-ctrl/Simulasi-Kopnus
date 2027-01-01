@@ -66,8 +66,23 @@ sealed interface AuthTransitionEvent {
 }
 
 sealed interface AlertDialogState {
-    data class PlafondExceeded(val installment: Double, val maxInstallment: Double) : AlertDialogState
-    data class TenorExceeded(val requested: Int, val maxAllowed: Int, val targetAge: Int, val isPlatinumPlus: Boolean) : AlertDialogState
+    data class PlafondExceeded(
+        val installment: Double,
+        val maxInstallment: Double,
+        val maxDsrPercent: Double = 95.0,
+        val tierLabel: String = "",
+        val actualDsrPercent: Double = 0.0,
+        val suggestedMaxPlafond: Long? = null,
+        val isMikro: Boolean = false,
+    ) : AlertDialogState
+    data class TenorExceeded(
+        val requested: Int,
+        val maxAllowed: Int,
+        val targetAge: Int,
+        val isPlatinumPlus: Boolean,
+        val title: String = "Tenor Melebihi Batas",
+        val reason: String = "",
+    ) : AlertDialogState
     data class Info(val title: String, val message: String) : AlertDialogState
 }
 
@@ -328,33 +343,36 @@ class AppViewModel(
                 }
                 emitMessage("Simulasi berhasil dihitung.")
             }
-            is CalculationOutcome.PlafondExceeded -> {
-                _uiState.update {
-                    it.copy(
-                        latestResult = null,
-                        dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment)
-                    )
-                }
-            }
-            is CalculationOutcome.TenorExceeded -> {
-                _uiState.update {
-                    it.copy(
-                        latestResult = null,
-                        dialog = AlertDialogState.TenorExceeded(
-                            requested = outcome.requestedTenor,
-                            maxAllowed = outcome.maxTenor,
-                            targetAge = outcome.targetAge,
-                            isPlatinumPlus = outcome.isPlatinumPlus
-                        )
-                    )
-                }
-            }
-            is CalculationOutcome.ValidationError -> {
-                _uiState.update {
-                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
-                }
+            else -> {
+                val dialog = toAlertDialogState(outcome)
+                _uiState.update { it.copy(latestResult = null, dialog = dialog) }
             }
         }
+    }
+
+    private fun toAlertDialogState(outcome: CalculationOutcome): AlertDialogState = when (outcome) {
+        is CalculationOutcome.PlafondExceeded -> AlertDialogState.PlafondExceeded(
+            installment = outcome.installment,
+            maxInstallment = outcome.maxInstallment,
+            maxDsrPercent = outcome.maxDsrPercent,
+            tierLabel = outcome.tierLabel,
+            actualDsrPercent = outcome.actualDsrPercent,
+            suggestedMaxPlafond = outcome.suggestedMaxPlafond,
+            isMikro = outcome.isMikro,
+        )
+        is CalculationOutcome.TenorExceeded -> AlertDialogState.TenorExceeded(
+            requested = outcome.requestedTenor,
+            maxAllowed = outcome.maxTenor,
+            targetAge = outcome.targetAge,
+            isPlatinumPlus = outcome.isPlatinumPlus,
+            title = outcome.title,
+            reason = outcome.reason,
+        )
+        is CalculationOutcome.ValidationError -> AlertDialogState.Info(
+            title = outcome.title,
+            message = outcome.message,
+        )
+        is CalculationOutcome.Success -> AlertDialogState.Info("", "")
     }
 
     fun dismissDialog() {
@@ -486,15 +504,82 @@ class AppViewModel(
         }
     }
 
+    private fun validateAgeAndProgram(form: LoanFormState): InsuranceRule? {
+        if (form.birthDateIso.isBlank()) return null
+        val config = formulaConfig.value
+        val tables = insuranceTables.value
+        val refDate = form.printDateIso.ifBlank { LoanCalculator.todayIso() }
+        val age = LoanCalculator.calculateAge(form.birthDateIso, refDate)
+        if (age == null) {
+            _uiState.update {
+                it.copy(
+                    latestResult = null,
+                    dialog = AlertDialogState.Info(
+                        "Tanggal Lahir Tidak Valid",
+                        "Tanggal lahir tidak valid atau melebihi tanggal cetak simulasi."
+                    )
+                )
+            }
+            return null
+        }
+        val rule = LoanCalculator.getInsuranceRule(
+            type = form.pensionType,
+            birthIso = form.birthDateIso,
+            referenceIso = refDate,
+            tables = tables,
+            config = config,
+            preferredTier = form.selectedTier,
+            institution = form.pensionInstitution,
+        )
+        if (rule == null) {
+            _uiState.update {
+                it.copy(
+                    latestResult = null,
+                    dialog = AlertDialogState.Info(
+                        config.entryAgeValidationTitle(form.pensionType, age, form.pensionInstitution),
+                        config.entryAgeValidationMessage(
+                            type = form.pensionType,
+                            age = age,
+                            institution = form.pensionInstitution,
+                            preferredTier = form.selectedTier,
+                            tables = tables,
+                        )
+                    )
+                )
+            }
+            return null
+        }
+        if (!config.isProgramAvailable(form.loanProgram, rule.productTier)) {
+            _uiState.update {
+                it.copy(
+                    latestResult = null,
+                    dialog = AlertDialogState.Info(
+                        "Program Tidak Tersedia",
+                        if (form.loanProgram == LoanProgram.MIKRO && rule.productTier == ProductTier.PLATINUM_PLUS) {
+                            "Program Mikro hanya tersedia untuk produk Regular dan Platinum (tidak tersedia pada Platinum Plus). Silakan pilih program New, Take Over, atau Top Up."
+                        } else {
+                            "Program ${form.loanProgram.label} tidak tersedia untuk produk ${rule.productTier.label}."
+                        }
+                    )
+                )
+            }
+            return null
+        }
+        return rule
+    }
+
     fun applyMaxPlafond() {
         val form = _uiState.value.form
+        val validatedRule = if (form.birthDateIso.isNotBlank()) {
+            validateAgeAndProgram(form) ?: return
+        } else null
         val salary = LoanCalculator.parseMoney(form.salaryDigits)
         if (salary == null || salary <= 0.0) {
             emitMessage("Isi Gaji Bersih terlebih dahulu.")
             return
         }
         val tenor = if (form.inputMode == InputMode.AUTO) {
-            currentRule.value?.transactionMaxTenor
+            (validatedRule ?: currentRule.value)?.transactionMaxTenor
         } else {
             form.manualTenorText.trim().toIntOrNull()
         }
@@ -507,22 +592,39 @@ class AppViewModel(
             emitMessage("Isi bunga per bulan (%) dengan benar.")
             return
         }
-        val maxPlafond = LoanCalculator.calculateMaxPlafond(salary, tenor, interestRate, formulaConfig.value.maxDsrRatio)
+        val config = formulaConfig.value
+        val activeTier = validatedRule?.productTier ?: resolveActiveTier(form, config)
+        val refDate = form.printDateIso.ifBlank { LoanCalculator.todayIso() }
+        val age = if (form.birthDateIso.isNotBlank()) LoanCalculator.calculateAge(form.birthDateIso, refDate) else null
+        val tierCap = age?.let {
+            config.maxPlafondCapFor(form.pensionType, form.loanProgram, activeTier, it.years)
+        }
+        val dsrRatio = config.maxDsrRatioFor(activeTier)
+        val maxPlafond = LoanCalculator.calculateMaxPlafond(salary, tenor, interestRate, dsrRatio, tierCap)
         if (maxPlafond == null) {
             emitMessage("Plafond maksimal tidak dapat dihitung dengan nilai saat ini.")
             return
         }
         updateForm { it.copy(plafondDigits = maxPlafond.toString()) }
-        emitMessage("Plafond maksimal: Rp ${LoanCalculator.formatRupiah(maxPlafond.toDouble())}")
+        val capNote = if (tierCap != null && maxPlafond == tierCap) {
+            " (dibatasi plafon ${activeTier.label} Rp ${LoanCalculator.formatRupiah(tierCap.toDouble())})"
+        } else ""
+        emitMessage("Plafond maksimal: Rp ${LoanCalculator.formatRupiah(maxPlafond.toDouble())}$capNote")
     }
 
     fun openTenorComparison() {
         val state = _uiState.value
+        val form = state.form
+        val config = formulaConfig.value
+        val tables = insuranceTables.value
+        if (form.birthDateIso.isNotBlank()) {
+            validateAgeAndProgram(form) ?: return
+        }
         val scenarios = LoanCalculator.generateTenorScenarios(
-            form = state.form,
-            tables = insuranceTables.value,
+            form = form,
+            tables = tables,
             adminRatePercent = adminRatePercent.value,
-            config = formulaConfig.value
+            config = config
         )
         if (scenarios.isEmpty()) {
             _uiState.update {
@@ -805,26 +907,13 @@ class AppViewModel(
                     )
                 }
             }
-            is CalculationOutcome.PlafondExceeded -> {
-                _uiState.update {
-                    it.copy(dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment))
-                }
-            }
-            is CalculationOutcome.TenorExceeded -> {
+            else -> {
                 _uiState.update {
                     it.copy(
-                        dialog = AlertDialogState.TenorExceeded(
-                            requested = outcome.requestedTenor,
-                            maxAllowed = outcome.maxTenor,
-                            targetAge = outcome.targetAge,
-                            isPlatinumPlus = outcome.isPlatinumPlus
-                        )
+                        latestResult = null,
+                        previewSimulationResult = null,
+                        dialog = toAlertDialogState(outcome)
                     )
-                }
-            }
-            is CalculationOutcome.ValidationError -> {
-                _uiState.update {
-                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
                 }
             }
         }
@@ -837,26 +926,13 @@ class AppViewModel(
                 _uiState.update { it.copy(latestResult = outcome.result) }
                 printSimulationPdf(context, outcome.result)
             }
-            is CalculationOutcome.PlafondExceeded -> {
-                _uiState.update {
-                    it.copy(dialog = AlertDialogState.PlafondExceeded(outcome.installment, outcome.maxInstallment))
-                }
-            }
-            is CalculationOutcome.TenorExceeded -> {
+            else -> {
                 _uiState.update {
                     it.copy(
-                        dialog = AlertDialogState.TenorExceeded(
-                            requested = outcome.requestedTenor,
-                            maxAllowed = outcome.maxTenor,
-                            targetAge = outcome.targetAge,
-                            isPlatinumPlus = outcome.isPlatinumPlus
-                        )
+                        latestResult = null,
+                        previewSimulationResult = null,
+                        dialog = toAlertDialogState(outcome)
                     )
-                }
-            }
-            is CalculationOutcome.ValidationError -> {
-                _uiState.update {
-                    it.copy(dialog = AlertDialogState.Info("Periksa Data", outcome.message))
                 }
             }
         }

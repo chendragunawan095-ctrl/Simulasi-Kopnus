@@ -61,6 +61,8 @@ data class PensionAgeRules(
 
 data class LoanFormulaConfig(
     val maxDsrPercent: Double = 95.0,
+    val platinumMaxDsrPercent: Double = 95.0,
+    val platinumPlusMaxDsrPercent: Double = 90.0,
     val ageRoundingMonths: Int = 5,
     val defaultBlockMonths: Int = 3,
     val defaultStampAmount: Long = 50_000L,
@@ -75,6 +77,71 @@ data class LoanFormulaConfig(
     val ratesJandaDuda: Map<LoanProgram, Map<ProductTier, Double?>> = DEFAULT_RATES_JANDA_DUDA,
 ) {
     val maxDsrRatio: Double get() = (maxDsrPercent / 100.0).coerceIn(0.1, 1.0)
+
+    fun maxDsrPercentFor(tier: ProductTier): Double = when (tier) {
+        ProductTier.REGULAR -> maxDsrPercent
+        ProductTier.PLATINUM -> platinumMaxDsrPercent
+        ProductTier.PLATINUM_PLUS -> platinumPlusMaxDsrPercent
+    }.coerceIn(10.0, 100.0)
+
+    fun maxDsrRatioFor(tier: ProductTier): Double = (maxDsrPercentFor(tier) / 100.0).coerceIn(0.1, 1.0)
+
+    /**
+     * Official Tiering Plafon Maksimal (Tables 10.1 & 10.2).
+     * Returns null for MIKRO because Mikro ceiling follows total Makro + Mikro DSR.
+     */
+    fun maxPlafondCapFor(
+        type: PensionType,
+        program: LoanProgram,
+        tier: ProductTier,
+        ageYears: Int,
+    ): Long? {
+        if (program == LoanProgram.MIKRO) return null
+        return when (tier) {
+            ProductTier.PLATINUM_PLUS -> 75_000_000L
+            ProductTier.PLATINUM -> 200_000_000L
+            ProductTier.REGULAR -> when (type) {
+                PensionType.SENDIRI -> when {
+                    ageYears <= 60 -> if (program == LoanProgram.TOP_UP) 300_000_000L else 500_000_000L
+                    ageYears <= 70 -> if (program == LoanProgram.TOP_UP) 300_000_000L else 350_000_000L
+                    else -> 200_000_000L
+                }
+                PensionType.JANDA, PensionType.DUDA -> if (ageYears <= 70) 300_000_000L else 200_000_000L
+            }
+        }
+    }
+
+    /**
+     * Human-readable policy bracket label matching Tables 10.1 & 10.2 so rejection messages
+     * state the exact age/tier/program rule being enforced.
+     */
+    fun plafondCapDescription(
+        type: PensionType,
+        program: LoanProgram,
+        tier: ProductTier,
+        ageYears: Int,
+    ): String {
+        if (program == LoanProgram.MIKRO) {
+            return "${type.label} • Mikro • ${tier.label} (mengikuti DSR maks. ${LoanCalculator.formatAdminRate(maxDsrPercentFor(tier))}% total Makro + Mikro)"
+        }
+        return when (tier) {
+            ProductTier.PLATINUM_PLUS ->
+                "${type.label} • Platinum Plus (usia masuk 77–82 thn) • ${program.label}"
+            ProductTier.PLATINUM ->
+                "${type.label} • Platinum (usia masuk 74–78 thn) • ${program.label}"
+            ProductTier.REGULAR -> when (type) {
+                PensionType.SENDIRI -> when {
+                    ageYears <= 60 -> "Pensiun Sendiri • Regular (usia s/d 60 thn) • ${program.label}"
+                    ageYears <= 70 -> "Pensiun Sendiri • Regular (usia 61–70 thn) • ${program.label}"
+                    else -> "Pensiun Sendiri • Regular (usia 71–73 thn) • ${program.label}"
+                }
+                PensionType.JANDA, PensionType.DUDA -> when {
+                    ageYears <= 70 -> "${type.label} • Regular (usia s/d 70 thn) • ${program.label}"
+                    else -> "${type.label} • Regular (usia 71–73 thn) • ${program.label}"
+                }
+            }
+        }
+    }
 
     fun rulesFor(type: PensionType): PensionAgeRules = when (type) {
         PensionType.SENDIRI -> sendiriRules
@@ -123,13 +190,15 @@ data class LoanFormulaConfig(
     }
 
     /**
-     * Returns a clear Indonesian error explaining why the applicant's age does not satisfy
-     * the strict entry-age range configured in table 7.1–7.3.
+     * Returns a clear, exact Indonesian reason explaining why the applicant's age or remaining
+     * tenor does not satisfy Tables 7.2.1–7.2.3 and the insurance rate table.
      */
     fun entryAgeValidationMessage(
         type: PensionType,
         age: AgeBreakdown,
         institution: PensionInstitution = PensionInstitution.ASABRI,
+        preferredTier: ProductTier? = null,
+        tables: InsuranceTableMap = DefaultInsuranceTables.DEFAULT_TABLES,
     ): String {
         val rules = rulesFor(type)
         val regMinYears = effectiveMinEntryYears(type, ProductTier.REGULAR, institution)
@@ -138,13 +207,65 @@ data class LoanFormulaConfig(
         val minText = if (regMinMonths > 0) "$regMinYears tahun $regMinMonths bulan" else "$regMinYears tahun"
         val label = if (type == PensionType.SENDIRI) "${type.label} (${institution.label})" else type.label
         val minTotalMonths = regMinYears * 12 + regMinMonths
+
+        if (age.totalCompletedMonths < minTotalMonths) {
+            return "Usia ${age.displayText} belum memenuhi syarat. Usia masuk minimal $label (Produk Regular) adalah $minText."
+        }
+        if (age.years > maxEntryYears) {
+            return "Usia ${age.displayText} melebihi batas maksimal. Usia masuk maksimal $label (Produk Platinum Plus) adalah $maxEntryYears tahun."
+        }
+
+        val eligible = eligibleTiers(type, age.years, age.months, institution)
+        if (eligible.isEmpty()) {
+            return "Usia ${age.displayText} tidak masuk dalam rentang usia produk manapun ($minText s/d $maxEntryYears tahun)."
+        }
+
+        val tier = resolveTier(type, age.years, preferredTier, age.months, institution)
+        val tierRule = rules.ruleFor(tier)
+        val roundedAge = age.roundedAgeFor(ageRoundingMonths)
+        val maturityText = if (tierRule.bufferMonths > 0) {
+            val totalM = tierRule.targetAgeYears * 12 - tierRule.bufferMonths
+            "${totalM / 12} tahun ${totalM % 12} bulan"
+        } else {
+            "${tierRule.targetAgeYears} tahun"
+        }
+        val group = DefaultInsuranceTables.AGE_GROUPS.firstOrNull { roundedAge in it.minAge..it.maxAge }
+        if (group == null) {
+            return "Usia pembulatan asuransi ($roundedAge tahun, pembulatan naik mulai $ageRoundingMonths bulan) tidak memiliki kelompok usia pada tabel asuransi ${type.label}."
+        }
+        val remaining = (tierRule.targetAgeYears - roundedAge) * 12
+        val minNeeded = tierRule.bufferMonths + 1
+        if (remaining <= 0) {
+            return "Usia pembulatan asuransi sudah mencapai $roundedAge tahun (usia ${age.displayText}, naik 1 tahun jika ≥ $ageRoundingMonths bulan), sehingga telah mencapai batas usia jatuh tempo ${tier.label} (${tierRule.targetAgeYears} tahun) dan sisa tenor 0 bulan."
+        }
+        if (remaining < minNeeded) {
+            return "Sisa tenor hingga batas usia akhir ${tier.label} ($maturityText) tidak mencukupi minimal 1 bulan setelah dikurangi buffer ${tierRule.bufferMonths} bulan (usia pembulatan $roundedAge tahun, sisa bruto $remaining bulan)."
+        }
+        val maxReferenceTenor = kotlin.math.min(remaining, tierRule.maxTenorMonths)
+        val rows = tables[type]?.get(group.index).orEmpty()
+        val eligibleTenors = rows.keys.filter { it <= maxReferenceTenor }.sortedDescending()
+        val referenceTenor = eligibleTenors.firstOrNull()
+            ?: return "Tidak ditemukan tarif tabel asuransi ${type.label} (${group.label}) untuk sisa tenor maksimal $maxReferenceTenor bulan."
+        if (kotlin.math.min(referenceTenor, tierRule.maxTenorMonths) < minNeeded) {
+            return "Tenor acuan tabel asuransi ($referenceTenor bulan) terlalu pendek untuk memenuhi minimal 1 bulan setelah dikurangi buffer ${tierRule.bufferMonths} bulan pada produk ${tier.label}."
+        }
+        return "Usia ${age.displayText} atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi ${tier.label} (jatuh tempo $maturityText)."
+    }
+
+    fun entryAgeValidationTitle(
+        type: PensionType,
+        age: AgeBreakdown,
+        institution: PensionInstitution = PensionInstitution.ASABRI,
+    ): String {
+        val rules = rulesFor(type)
+        val regMinYears = effectiveMinEntryYears(type, ProductTier.REGULAR, institution)
+        val regMinMonths = rules.regular.minEntryAgeMonths.coerceIn(0, 11)
+        val minTotalMonths = regMinYears * 12 + regMinMonths
+        val maxEntryYears = ProductTier.entries.maxOf { rules.ruleFor(it).maxEntryAgeYears }
         return when {
-            age.totalCompletedMonths < minTotalMonths ->
-                "Usia ${age.displayText} belum memenuhi syarat. Usia masuk $label minimal $minText."
-            age.years > maxEntryYears ->
-                "Usia ${age.displayText} melebihi batas. Usia masuk $label maksimal $maxEntryYears tahun."
-            else ->
-                "Usia (${age.displayText}) atau sisa tenor tidak memenuhi ketentuan batas usia dan tabel asuransi ($minText s/d $maxEntryYears tahun)."
+            age.totalCompletedMonths < minTotalMonths -> "Usia Belum Memenuhi Syarat"
+            age.years > maxEntryYears -> "Usia Melebihi Batas Maksimal"
+            else -> "Sisa Tenor / Asuransi Tidak Cukup"
         }
     }
 
@@ -199,7 +320,10 @@ data class LoanFormulaConfig(
 
     fun toJsonString(): String {
         val root = JSONObject()
+        root.put("policySchemaVersion", POLICY_SCHEMA_VERSION)
         root.put("maxDsrPercent", maxDsrPercent)
+        root.put("platinumMaxDsrPercent", platinumMaxDsrPercent)
+        root.put("platinumPlusMaxDsrPercent", platinumPlusMaxDsrPercent)
         root.put("ageRoundingMonths", ageRoundingMonths)
         root.put("defaultBlockMonths", defaultBlockMonths)
         root.put("defaultStampAmount", defaultStampAmount)
@@ -216,6 +340,8 @@ data class LoanFormulaConfig(
     }
 
     companion object {
+        const val POLICY_SCHEMA_VERSION = 2
+
         val DEFAULT_SENDIRI_RULES = PensionAgeRules(
             regular = TierAgeRule(
                 minEntryAgeYears = 53,
@@ -229,39 +355,39 @@ data class LoanFormulaConfig(
                 maxEntryAgeYears = 78,
                 targetAgeYears = 80,
                 bufferMonths = 3,
-                maxTenorMonths = 240,
+                maxTenorMonths = 69,
             ),
             platinumPlus = TierAgeRule(
                 minEntryAgeYears = 77,
                 maxEntryAgeYears = 82,
                 targetAgeYears = 83,
                 bufferMonths = 0,
-                maxTenorMonths = 240,
+                maxTenorMonths = 60,
             ),
         )
 
         val DEFAULT_JANDA_RULES = PensionAgeRules(
             regular = TierAgeRule(
-                minEntryAgeYears = 39,
+                minEntryAgeYears = 45,
                 maxEntryAgeYears = 73,
                 targetAgeYears = 80,
                 bufferMonths = 3,
                 maxTenorMonths = 180,
-                minEntryAgeMonths = 9,
+                minEntryAgeMonths = 0,
             ),
             platinum = TierAgeRule(
                 minEntryAgeYears = 74,
                 maxEntryAgeYears = 78,
                 targetAgeYears = 80,
                 bufferMonths = 3,
-                maxTenorMonths = 180,
+                maxTenorMonths = 69,
             ),
             platinumPlus = TierAgeRule(
                 minEntryAgeYears = 77,
                 maxEntryAgeYears = 82,
                 targetAgeYears = 83,
                 bufferMonths = 0,
-                maxTenorMonths = 180,
+                maxTenorMonths = 60,
             ),
         )
 
@@ -271,37 +397,37 @@ data class LoanFormulaConfig(
                 maxEntryAgeYears = 73,
                 targetAgeYears = 75,
                 bufferMonths = 3,
-                maxTenorMonths = 120,
+                maxTenorMonths = 180,
             ),
             platinum = TierAgeRule(
                 minEntryAgeYears = 74,
                 maxEntryAgeYears = 78,
                 targetAgeYears = 80,
                 bufferMonths = 3,
-                maxTenorMonths = 120,
+                maxTenorMonths = 69,
             ),
             platinumPlus = TierAgeRule(
                 minEntryAgeYears = 77,
                 maxEntryAgeYears = 82,
                 targetAgeYears = 83,
                 bufferMonths = 0,
-                maxTenorMonths = 120,
+                maxTenorMonths = 60,
             ),
         )
 
         val DEFAULT_RATES_SENDIRI: Map<LoanProgram, Map<ProductTier, Double?>> = mapOf(
             LoanProgram.NEW to mapOf(
                 ProductTier.REGULAR to 0.85,
-                ProductTier.PLATINUM to 1.10,
+                ProductTier.PLATINUM to 1.15,
                 ProductTier.PLATINUM_PLUS to 1.75,
             ),
             LoanProgram.TAKE_OVER to mapOf(
                 ProductTier.REGULAR to 0.80,
-                ProductTier.PLATINUM to 1.00,
+                ProductTier.PLATINUM to 1.05,
                 ProductTier.PLATINUM_PLUS to 1.75,
             ),
             LoanProgram.TOP_UP to mapOf(
-                ProductTier.REGULAR to 1.20,
+                ProductTier.REGULAR to 1.10,
                 ProductTier.PLATINUM to 1.40,
                 ProductTier.PLATINUM_PLUS to 1.75,
             ),
@@ -314,17 +440,17 @@ data class LoanFormulaConfig(
 
         val DEFAULT_RATES_JANDA_DUDA: Map<LoanProgram, Map<ProductTier, Double?>> = mapOf(
             LoanProgram.NEW to mapOf(
-                ProductTier.REGULAR to 0.99,
-                ProductTier.PLATINUM to 1.20,
+                ProductTier.REGULAR to 1.00,
+                ProductTier.PLATINUM to 1.25,
                 ProductTier.PLATINUM_PLUS to 1.80,
             ),
             LoanProgram.TAKE_OVER to mapOf(
                 ProductTier.REGULAR to 0.90,
-                ProductTier.PLATINUM to 1.10,
+                ProductTier.PLATINUM to 1.15,
                 ProductTier.PLATINUM_PLUS to 1.80,
             ),
             LoanProgram.TOP_UP to mapOf(
-                ProductTier.REGULAR to 1.30,
+                ProductTier.REGULAR to 1.20,
                 ProductTier.PLATINUM to 1.40,
                 ProductTier.PLATINUM_PLUS to 1.80,
             ),
@@ -341,8 +467,20 @@ data class LoanFormulaConfig(
             if (raw.isNullOrBlank()) return DEFAULT
             return runCatching {
                 val obj = JSONObject(raw)
+                // Auto-migrate older policy schemas so updated official rules apply immediately
+                val schemaVersion = obj.optInt("policySchemaVersion", 1)
+                if (schemaVersion < POLICY_SCHEMA_VERSION) {
+                    return DEFAULT.copy(
+                        promoEnabled = obj.optBoolean("promoEnabled", DEFAULT.promoEnabled),
+                        promoRatePercent = obj.optDouble("promoRatePercent", DEFAULT.promoRatePercent).coerceAtLeast(0.0),
+                        promoLabel = obj.optString("promoLabel", DEFAULT.promoLabel).ifBlank { DEFAULT.promoLabel },
+                        defaultStampAmount = obj.optLong("defaultStampAmount", DEFAULT.defaultStampAmount).coerceAtLeast(0L),
+                    )
+                }
                 LoanFormulaConfig(
                     maxDsrPercent = obj.optDouble("maxDsrPercent", DEFAULT.maxDsrPercent).coerceIn(10.0, 100.0),
+                    platinumMaxDsrPercent = obj.optDouble("platinumMaxDsrPercent", DEFAULT.platinumMaxDsrPercent).coerceIn(10.0, 100.0),
+                    platinumPlusMaxDsrPercent = obj.optDouble("platinumPlusMaxDsrPercent", DEFAULT.platinumPlusMaxDsrPercent).coerceIn(10.0, 100.0),
                     ageRoundingMonths = obj.optInt("ageRoundingMonths", DEFAULT.ageRoundingMonths).coerceIn(1, 12),
                     defaultBlockMonths = obj.optInt("defaultBlockMonths", DEFAULT.defaultBlockMonths).coerceIn(0, 12),
                     defaultStampAmount = obj.optLong("defaultStampAmount", DEFAULT.defaultStampAmount).coerceAtLeast(0L),

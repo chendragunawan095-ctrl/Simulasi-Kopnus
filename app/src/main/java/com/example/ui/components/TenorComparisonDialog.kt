@@ -173,7 +173,7 @@ fun TenorComparisonDialog(
                                             )
                                             Text(
                                                 text = when {
-                                                    scenario.isOverLimit -> "Rasio ${"%.1f".format(scenario.dsrPercent)}% (>95%)"
+                                                    scenario.isOverLimit -> "Rasio ${"%.1f".format(scenario.dsrPercent)}% (>${LoanCalculator.formatAdminRate(scenario.maxDsrPercent)}%)"
                                                     scenario.isNegativeNet -> "Terima bersih minus"
                                                     else -> "Rasio ${"%.1f".format(scenario.dsrPercent)}%"
                                                 },

@@ -152,13 +152,15 @@ object LoanCalculator {
 
     /**
      * Solves for the maximum allowable plafond whose flat monthly installment stays
-     * within 95% of net salary, rounded DOWN to nearest Rp 100.000 (or Rp 1.000 if smaller).
+     * within the active tier DSR ratio (95% Regular/Platinum, 90% Platinum Plus),
+     * capped by [tierPlafondCap] from Tables 10.1 & 10.2, rounded DOWN to nearest Rp 100.000.
      */
     fun calculateMaxPlafond(
         salary: Double,
         tenorMonths: Int,
         interestRatePercent: Double,
         maxDsrRatio: Double = MAX_DSR_RATIO,
+        tierPlafondCap: Long? = null,
     ): Long? {
         if (salary <= 0.0 || tenorMonths <= 0 || interestRatePercent < 0.0) return null
         val maxInstallment = salary * maxDsrRatio
@@ -167,7 +169,8 @@ object LoanCalculator {
         val rawMax = (maxInstallment * tenorMonths.toDouble()) / divisor
         if (!rawMax.isFinite() || rawMax < 1000.0) return null
         val step = if (rawMax >= 100_000.0) 100_000.0 else 1_000.0
-        return (kotlin.math.floor(rawMax / step) * step).toLong()
+        val dsrMax = (kotlin.math.floor(rawMax / step) * step).toLong()
+        return if (tierPlafondCap != null && tierPlafondCap > 0L) min(dsrMax, tierPlafondCap) else dsrMax
     }
 
     /**
@@ -214,7 +217,8 @@ object LoanCalculator {
         val groupRates = tables[form.pensionType]?.get(rule.group.index).orEmpty()
         val takeover = if (form.takeoverDigits.isBlank()) 0.0 else (parseMoney(form.takeoverDigits) ?: 0.0)
         val stamp = if (form.stampDigits.isBlank()) 0.0 else (parseMoney(form.stampDigits) ?: 0.0)
-        val maxInstallment = salary * config.maxDsrRatio
+        val activeDsrPercent = config.maxDsrPercentFor(rule.productTier)
+        val maxInstallment = salary * config.maxDsrRatioFor(rule.productTier)
         val blockMode = form.blockMode ?: BlockMode.AUTO
         val manualBlock = parseMoney(form.manualBlockDigits) ?: 0.0
 
@@ -252,7 +256,8 @@ object LoanCalculator {
                 remainingSalary = remaining,
                 dsrPercent = (installment / salary) * 100.0,
                 isOverLimit = installment > maxInstallment,
-                isNegativeNet = net < 0.0
+                isNegativeNet = net < 0.0,
+                maxDsrPercent = activeDsrPercent,
             )
         }
     }
@@ -334,6 +339,14 @@ object LoanCalculator {
         val baseMax = min(referenceTenor, tierRule.maxTenorMonths)
         if (baseMax < minNeeded) return null
         val transactionMax = max(0, baseMax - tierRule.bufferMonths)
+        val tenorLimitSource = when {
+            tierRule.maxTenorMonths <= remaining && tierRule.maxTenorMonths <= referenceTenor ->
+                TenorLimitSource.PRODUCT_TIER_CAP
+            referenceTenor < maxReferenceTenor ->
+                TenorLimitSource.INSURANCE_TABLE
+            else ->
+                TenorLimitSource.AGE_MATURITY
+        }
 
         return InsuranceRule(
             group = group,
@@ -349,7 +362,69 @@ object LoanCalculator {
             productTier = tier,
             eligibleTiers = eligible,
             bufferMonths = tierRule.bufferMonths,
+            tierMaxTenorCap = tierRule.maxTenorMonths,
+            tenorLimitSource = tenorLimitSource,
         )
+    }
+
+    /**
+     * Builds an exact, AO-friendly Indonesian explanation for why a requested tenor was rejected.
+     */
+    fun describeTenorLimitReason(
+        pensionType: PensionType,
+        rule: InsuranceRule,
+        effectiveMaxTenor: Int,
+        requestedTenor: Int,
+        source: TenorLimitSource,
+        remainingMacroMonths: Int? = null,
+        isAutoMode: Boolean = false,
+    ): String {
+        val maturityText = if (rule.bufferMonths > 0) {
+            val totalM = rule.targetAge * 12 - rule.bufferMonths
+            "${totalM / 12} tahun ${totalM % 12} bulan"
+        } else {
+            "${rule.targetAge} tahun"
+        }
+        val baseReason = when (source) {
+            TenorLimitSource.MIKRO_H_MINUS_1 -> {
+                val rem = remainingMacroMonths ?: (effectiveMaxTenor + 1)
+                "Tenor $requestedTenor bulan melebihi ketentuan produk Mikro: maksimal H-1 bulan dari sisa jangka waktu Makro ($rem − 1 = $effectiveMaxTenor bulan)."
+            }
+            TenorLimitSource.PRODUCT_TIER_CAP -> {
+                val bufferNote = if (rule.bufferMonths > 0) {
+                    " (plafon tenor ${rule.tierMaxTenorCap} bln − buffer ${rule.bufferMonths} bln = $effectiveMaxTenor bln)"
+                } else {
+                    ""
+                }
+                "Tenor $requestedTenor bulan melebihi batas maksimal tenor produk ${rule.productTier.label} (${pensionType.label}) yaitu $effectiveMaxTenor bulan$bufferNote."
+            }
+            TenorLimitSource.INSURANCE_TABLE -> {
+                val limitContext = if (rule.tierMaxTenorCap < rule.remainingMonths) {
+                    "batas tenor produk ${rule.productTier.label} ${rule.tierMaxTenorCap} bulan"
+                } else {
+                    "sisa usia hingga ${rule.targetAge} tahun (${rule.remainingMonths} bulan)"
+                }
+                val bufferNote = if (rule.bufferMonths > 0) {
+                    ", dikurangi buffer ${rule.bufferMonths} bulan → maks. $effectiveMaxTenor bulan"
+                } else {
+                    " → maks. $effectiveMaxTenor bulan"
+                }
+                "Tenor $requestedTenor bulan melebihi tenor acuan tertinggi yang tersedia pada tabel asuransi ${pensionType.label} kelompok usia ${rule.group.label} di bawah $limitContext (${rule.referenceTenor} bulan$bufferNote)."
+            }
+            TenorLimitSource.AGE_MATURITY -> {
+                val bufferNote = if (rule.bufferMonths > 0) {
+                    "sisa bruto ${rule.remainingMonths} bln − buffer ${rule.bufferMonths} bln = $effectiveMaxTenor bln"
+                } else {
+                    "sisa ${rule.remainingMonths} bln = $effectiveMaxTenor bln"
+                }
+                "Tenor $requestedTenor bulan melebihi batas usia jatuh tempo ${rule.productTier.label} ($maturityText). Dari usia pembulatan ${rule.roundedAge} tahun: $bufferNote."
+            }
+        }
+        return if (source == TenorLimitSource.MIKRO_H_MINUS_1 && isAutoMode) {
+            "$baseReason Ubah ke mode Input Manual lalu isi tenor maksimal $effectiveMaxTenor bulan."
+        } else {
+            "$baseReason Harap kurangi tenor maksimal $effectiveMaxTenor bulan."
+        }
     }
 
     fun computeLivePreview(
@@ -373,6 +448,18 @@ object LoanCalculator {
             )
         } else null
 
+        val age = if (form.birthDateIso.isNotBlank()) calculateAge(form.birthDateIso, refDate) else null
+        val activeTier = rule?.productTier ?: form.selectedTier ?: ProductTier.REGULAR
+        val activeDsrPercent = config.maxDsrPercentFor(activeTier)
+        val activeDsrRatio = config.maxDsrRatioFor(activeTier)
+        val maxPlafondCap = if (age != null) {
+            config.maxPlafondCapFor(form.pensionType, form.loanProgram, activeTier, age.years)
+        } else null
+        val plafondCapLabel = if (age != null) {
+            config.plafondCapDescription(form.pensionType, form.loanProgram, activeTier, age.years)
+        } else ""
+        val isOverCap = maxPlafondCap != null && plafond != null && plafond > maxPlafondCap.toDouble()
+
         val tenor = if (form.inputMode == InputMode.AUTO) {
             rule?.transactionMaxTenor
         } else {
@@ -382,10 +469,21 @@ object LoanCalculator {
         if (salary == null || salary <= 0 || plafond == null || plafond <= 0 ||
             rate == null || rate < 0 || tenor == null || tenor <= 0
         ) {
-            return LivePreview(null, salary?.times(config.maxDsrRatio), null, null, false)
+            return LivePreview(
+                installment = null,
+                maxInstallment = salary?.times(activeDsrRatio),
+                remainingSalary = null,
+                dsrRatio = null,
+                isOverLimit = false,
+                maxDsrPercent = activeDsrPercent,
+                maxPlafondCap = maxPlafondCap,
+                isOverPlafondCap = isOverCap,
+                plafondCapLabel = plafondCapLabel,
+                tierLabel = activeTier.label,
+            )
         }
 
-        val maxInstallment = salary * config.maxDsrRatio
+        val maxInstallment = salary * activeDsrRatio
         val installment = ((plafond * (rate / 100.0) * tenor) + plafond) / tenor
         val remaining = salary - installment
         val dsr = (installment / salary).toFloat()
@@ -394,7 +492,12 @@ object LoanCalculator {
             maxInstallment = maxInstallment,
             remainingSalary = remaining,
             dsrRatio = dsr,
-            isOverLimit = installment > maxInstallment
+            isOverLimit = installment > maxInstallment,
+            maxDsrPercent = activeDsrPercent,
+            maxPlafondCap = maxPlafondCap,
+            isOverPlafondCap = isOverCap,
+            plafondCapLabel = plafondCapLabel,
+            tierLabel = activeTier.label,
         )
     }
 
@@ -405,14 +508,23 @@ object LoanCalculator {
         config: LoanFormulaConfig = LoanFormulaConfig.DEFAULT,
     ): CalculationOutcome {
         val blockMode = form.blockMode
-            ?: return CalculationOutcome.ValidationError("Pilih mode blokir angsuran terlebih dahulu.")
+            ?: return CalculationOutcome.ValidationError(
+                message = "Pilih mode blokir angsuran terlebih dahulu (Otomatis, Kosongkan, atau Manual).",
+                title = "Mode Blokir Belum Dipilih",
+            )
 
         val refDate = form.printDateIso.ifBlank { todayIso() }
         if (form.birthDateIso.isBlank()) {
-            return CalculationOutcome.ValidationError("Masukkan tanggal lahir pensiunan terlebih dahulu.")
+            return CalculationOutcome.ValidationError(
+                message = "Masukkan tanggal lahir pensiunan terlebih dahulu agar usia, produk, dan tenor maksimal dapat divalidasi.",
+                title = "Tanggal Lahir Kosong",
+            )
         }
         val age = calculateAge(form.birthDateIso, refDate)
-            ?: return CalculationOutcome.ValidationError("Tanggal lahir tidak valid atau melebihi tanggal cetak.")
+            ?: return CalculationOutcome.ValidationError(
+                message = "Tanggal lahir tidak valid atau melebihi tanggal cetak simulasi.",
+                title = "Tanggal Lahir Tidak Valid",
+            )
 
         val rule = getInsuranceRule(
             type = form.pensionType,
@@ -423,12 +535,24 @@ object LoanCalculator {
             preferredTier = form.selectedTier,
             institution = form.pensionInstitution,
         ) ?: return CalculationOutcome.ValidationError(
-            config.entryAgeValidationMessage(form.pensionType, age, form.pensionInstitution)
+            message = config.entryAgeValidationMessage(
+                type = form.pensionType,
+                age = age,
+                institution = form.pensionInstitution,
+                preferredTier = form.selectedTier,
+                tables = tables,
+            ),
+            title = config.entryAgeValidationTitle(form.pensionType, age, form.pensionInstitution),
         )
 
         if (!config.isProgramAvailable(form.loanProgram, rule.productTier)) {
             return CalculationOutcome.ValidationError(
-                "Program ${form.loanProgram.label} tidak tersedia untuk tier ${rule.productTier.label}."
+                message = if (form.loanProgram == LoanProgram.MIKRO && rule.productTier == ProductTier.PLATINUM_PLUS) {
+                    "Program Mikro hanya tersedia untuk produk Regular dan Platinum (tidak tersedia pada Platinum Plus). Silakan pilih program New, Take Over, atau Top Up."
+                } else {
+                    "Program ${form.loanProgram.label} tidak tersedia untuk produk ${rule.productTier.label}."
+                },
+                title = "Program Tidak Tersedia",
             )
         }
 
@@ -447,34 +571,113 @@ object LoanCalculator {
         }
 
         if (salary == null || salary <= 0.0) {
-            return CalculationOutcome.ValidationError("Gaji bersih harus diisi dan lebih dari Rp 0.")
+            return CalculationOutcome.ValidationError(
+                message = "Gaji bersih pensiunan harus diisi dan lebih dari Rp 0 untuk menghitung batas DSR.",
+                title = "Gaji Bersih Belum Valid",
+            )
         }
         if (plafond == null || plafond <= 0.0) {
-            return CalculationOutcome.ValidationError("Plafond pinjaman harus diisi dan lebih dari Rp 0.")
+            return CalculationOutcome.ValidationError(
+                message = "Plafond pinjaman harus diisi dan lebih dari Rp 0.",
+                title = "Plafond Belum Valid",
+            )
         }
         if (tenor == null || tenor <= 0) {
-            return CalculationOutcome.ValidationError("Jangka waktu (tenor) harus berupa bilangan bulat lebih dari 0.")
+            return CalculationOutcome.ValidationError(
+                message = "Jangka waktu (tenor) harus berupa bilangan bulat lebih dari 0 bulan.",
+                title = "Tenor Belum Valid",
+            )
         }
         if (ratePercent == null || ratePercent < 0.0) {
-            return CalculationOutcome.ValidationError("Bunga per bulan (%) tidak valid dan tidak boleh negatif.")
+            return CalculationOutcome.ValidationError(
+                message = "Suku bunga per bulan (%) tidak valid dan tidak boleh negatif.",
+                title = "Suku Bunga Tidak Valid",
+            )
         }
         if (insRatePercent == null || insRatePercent < 0.0) {
-            return CalculationOutcome.ValidationError("Rate asuransi (%) tidak valid dan tidak boleh negatif.")
-        }
-
-        if (tenor > rule.transactionMaxTenor) {
-            return CalculationOutcome.TenorExceeded(
-                requestedTenor = tenor,
-                maxTenor = rule.transactionMaxTenor,
-                targetAge = rule.targetAge,
-                isPlatinumPlus = rule.isPlatinumPlus
+            return CalculationOutcome.ValidationError(
+                message = "Rate asuransi (%) tidak valid dan tidak boleh negatif.",
+                title = "Rate Asuransi Tidak Valid",
             )
         }
 
-        val maxInstallment = salary * config.maxDsrRatio
+        // Validate Mikro H-1 rule together with product/age/table tenor limits so the tightest real reason is reported
+        val remainingMacro: Int? = if (form.loanProgram == LoanProgram.MIKRO && form.remainingMacroTenorText.isNotBlank()) {
+            val parsed = form.remainingMacroTenorText.trim().toIntOrNull()
+                ?: return CalculationOutcome.ValidationError(
+                    message = "Sisa jangka waktu Makro harus berupa angka bulat bulan yang valid.",
+                    title = "Sisa Tenor Makro Tidak Valid",
+                )
+            if (parsed <= 1) {
+                return CalculationOutcome.ValidationError(
+                    message = "Sisa jangka waktu Makro ($parsed bulan) tidak mencukupi. Minimal sisa tenor Makro adalah 2 bulan agar produk Mikro dapat diambil (ketentuan maksimal H-1 bulan).",
+                    title = "Tenor Mikro Tidak Memenuhi",
+                )
+            }
+            parsed
+        } else null
+
+        val mikroMaxCap = remainingMacro?.minus(1)
+        val isMikroBinding = mikroMaxCap != null && mikroMaxCap < rule.transactionMaxTenor
+        val effectiveMaxTenor = if (mikroMaxCap != null) min(rule.transactionMaxTenor, mikroMaxCap) else rule.transactionMaxTenor
+        if (tenor > effectiveMaxTenor) {
+            val source = if (isMikroBinding) TenorLimitSource.MIKRO_H_MINUS_1 else rule.tenorLimitSource
+            val title = when (source) {
+                TenorLimitSource.MIKRO_H_MINUS_1 -> "Tenor Mikro Melebihi H-1"
+                TenorLimitSource.PRODUCT_TIER_CAP -> "Tenor Melebihi Batas Produk"
+                TenorLimitSource.INSURANCE_TABLE -> "Tenor Melebihi Tabel Asuransi"
+                TenorLimitSource.AGE_MATURITY -> "Tenor Melebihi Batas Usia"
+            }
+            val reason = describeTenorLimitReason(
+                pensionType = form.pensionType,
+                rule = rule,
+                effectiveMaxTenor = effectiveMaxTenor,
+                requestedTenor = tenor,
+                source = source,
+                remainingMacroMonths = remainingMacro,
+                isAutoMode = form.inputMode == InputMode.AUTO,
+            )
+            return CalculationOutcome.TenorExceeded(
+                requestedTenor = tenor,
+                maxTenor = effectiveMaxTenor,
+                targetAge = rule.targetAge,
+                isPlatinumPlus = rule.isPlatinumPlus,
+                title = title,
+                reason = reason,
+                limitSource = source,
+            )
+        }
+
+        val activeDsrPercent = config.maxDsrPercentFor(rule.productTier)
+        val activeDsrRatio = config.maxDsrRatioFor(rule.productTier)
+        val maxInstallment = salary * activeDsrRatio
         val installment = ((plafond * (ratePercent / 100.0) * tenor) + plafond) / tenor
+        val actualDsrPercent = (installment / salary) * 100.0
+
+        // Enforce official Tiering Plafon Maksimal (Tables 10.1 & 10.2) before DSR
+        val tierCap = config.maxPlafondCapFor(form.pensionType, form.loanProgram, rule.productTier, age.years)
+        if (tierCap != null && plafond > tierCap.toDouble()) {
+            val bracket = config.plafondCapDescription(form.pensionType, form.loanProgram, rule.productTier, age.years)
+            val dsrNote = if (installment > maxInstallment) {
+                " Selain itu, angsuran saat ini (${"%.1f".format(Locale("id", "ID"), actualDsrPercent)}% gaji) juga melebihi batas DSR ${LoanCalculator.formatAdminRate(activeDsrPercent)}% produk ${rule.productTier.label}."
+            } else ""
+            return CalculationOutcome.ValidationError(
+                message = "Plafond Rp ${formatRupiah(plafond)} melebihi ketentuan batas maksimal $bracket, yaitu maksimal Rp ${formatRupiah(tierCap.toDouble())}.$dsrNote",
+                title = "Plafond Melebihi Tiering Usia",
+            )
+        }
+
         if (installment > maxInstallment) {
-            return CalculationOutcome.PlafondExceeded(installment = installment, maxInstallment = maxInstallment)
+            val suggestedMax = calculateMaxPlafond(salary, tenor, ratePercent, activeDsrRatio, tierCap)
+            return CalculationOutcome.PlafondExceeded(
+                installment = installment,
+                maxInstallment = maxInstallment,
+                maxDsrPercent = activeDsrPercent,
+                tierLabel = rule.productTier.label,
+                actualDsrPercent = actualDsrPercent,
+                suggestedMaxPlafond = suggestedMax,
+                isMikro = form.loanProgram == LoanProgram.MIKRO,
+            )
         }
 
         val blockAmount: Double? = when (blockMode) {
@@ -482,9 +685,15 @@ object LoanCalculator {
             BlockMode.EMPTY -> null
             BlockMode.MANUAL -> {
                 val parsed = parseMoney(form.manualBlockDigits)
-                    ?: return CalculationOutcome.ValidationError("Isi nominal blokir manual dengan angka 0 atau lebih.")
+                    ?: return CalculationOutcome.ValidationError(
+                        message = "Isi nominal blokir manual dengan angka Rp 0 atau lebih.",
+                        title = "Blokir Manual Belum Valid",
+                    )
                 if (parsed < 0.0) {
-                    return CalculationOutcome.ValidationError("Nominal blokir manual tidak boleh negatif.")
+                    return CalculationOutcome.ValidationError(
+                        message = "Nominal blokir manual tidak boleh negatif.",
+                        title = "Blokir Manual Tidak Valid",
+                    )
                 }
                 parsed
             }
@@ -493,7 +702,10 @@ object LoanCalculator {
         val takeover = if (form.takeoverDigits.isBlank()) 0.0 else (parseMoney(form.takeoverDigits) ?: -1.0)
         val stamp = if (form.stampDigits.isBlank()) 0.0 else (parseMoney(form.stampDigits) ?: -1.0)
         if (takeover < 0.0 || stamp < 0.0) {
-            return CalculationOutcome.ValidationError("Nilai Take Over dan Materai tidak boleh negatif.")
+            return CalculationOutcome.ValidationError(
+                message = "Nilai Take Over dan Materai tidak boleh negatif.",
+                title = "Potongan Tidak Valid",
+            )
         }
 
         val insuranceAmount = plafond * (insRatePercent / 100.0)
@@ -503,7 +715,8 @@ object LoanCalculator {
 
         if (netDisbursement < 0.0) {
             return CalculationOutcome.ValidationError(
-                "Total potongan (Rp ${formatRupiah(totalDeductions)}) melebihi plafond sehingga terima bersih negatif. Periksa Take Over, blokir, asuransi, administrasi, dan materai."
+                message = "Total potongan (Rp ${formatRupiah(totalDeductions)}) melebihi plafond (Rp ${formatRupiah(plafond)}) sehingga terima bersih negatif (−Rp ${formatRupiah(-netDisbursement)}).\nRincian: Take Over Rp ${formatRupiah(takeover)}, Blokir Rp ${formatRupiah(blockAmount ?: 0.0)}, Asuransi Rp ${formatRupiah(insuranceAmount)}, Admin Rp ${formatRupiah(adminAmount)}, Materai Rp ${formatRupiah(stamp)}.",
+                title = "Terima Bersih Negatif",
             )
         }
 
@@ -548,6 +761,7 @@ object LoanCalculator {
                 productTierLabel = rule.productTier.label,
                 isPromoRate = form.rateMode == RateMode.PROMO,
                 pensionInstitutionLabel = if (form.pensionType == PensionType.SENDIRI) form.pensionInstitution.label else "",
+                maxDsrPercent = activeDsrPercent,
             )
         )
     }

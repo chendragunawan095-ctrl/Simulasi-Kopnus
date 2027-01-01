@@ -2,7 +2,7 @@ package com.example.domain
 
 enum class PensionType(val key: String, val label: String, val shortLabel: String, val maxTenorMonths: Int) {
     SENDIRI("sendiri", "Pensiun Sendiri", "Sendiri", 240),
-    DUDA("duda", "Pensiun Duda", "Duda", 120),
+    DUDA("duda", "Pensiun Duda", "Duda", 180),
     JANDA("janda", "Pensiun Janda", "Janda", 180);
 
     companion object {
@@ -56,6 +56,13 @@ data class AgeBreakdown(
     fun roundedAgeFor(roundingMonths: Int): Int = years + if (months >= roundingMonths) 1 else 0
 }
 
+enum class TenorLimitSource {
+    PRODUCT_TIER_CAP,
+    AGE_MATURITY,
+    INSURANCE_TABLE,
+    MIKRO_H_MINUS_1,
+}
+
 data class InsuranceRule(
     val group: AgeGroup,
     val targetAge: Int,
@@ -70,6 +77,8 @@ data class InsuranceRule(
     val productTier: ProductTier = if (isPlatinumPlus) ProductTier.PLATINUM_PLUS else ProductTier.REGULAR,
     val eligibleTiers: List<ProductTier> = listOf(productTier),
     val bufferMonths: Int = TENOR_BUFFER_MONTHS,
+    val tierMaxTenorCap: Int = transactionMaxTenor + bufferMonths,
+    val tenorLimitSource: TenorLimitSource = TenorLimitSource.AGE_MATURITY,
 )
 
 data class LoanFormState(
@@ -95,6 +104,7 @@ data class LoanFormState(
     val selectedTier: ProductTier? = null,
     val rateMode: RateMode = RateMode.TABLE,
     val pensionInstitution: PensionInstitution = PensionInstitution.ASABRI,
+    val remainingMacroTenorText: String = "",
 )
 
 data class LivePreview(
@@ -102,7 +112,12 @@ data class LivePreview(
     val maxInstallment: Double?,
     val remainingSalary: Double?,
     val dsrRatio: Float?,
-    val isOverLimit: Boolean
+    val isOverLimit: Boolean,
+    val maxDsrPercent: Double = 95.0,
+    val maxPlafondCap: Long? = null,
+    val isOverPlafondCap: Boolean = false,
+    val plafondCapLabel: String = "",
+    val tierLabel: String = "",
 )
 
 data class SimulationResult(
@@ -143,6 +158,7 @@ data class SimulationResult(
     val productTierLabel: String = "",
     val isPromoRate: Boolean = false,
     val pensionInstitutionLabel: String = "",
+    val maxDsrPercent: Double = 95.0,
 ) {
     val dsrPercent: Double get() = if (salary > 0) (installment / salary) * 100.0 else 0.0
     val isCompliant: Boolean get() = installment <= maxInstallment
@@ -150,9 +166,28 @@ data class SimulationResult(
 
 sealed interface CalculationOutcome {
     data class Success(val result: SimulationResult) : CalculationOutcome
-    data class PlafondExceeded(val installment: Double, val maxInstallment: Double) : CalculationOutcome
-    data class TenorExceeded(val requestedTenor: Int, val maxTenor: Int, val targetAge: Int, val isPlatinumPlus: Boolean) : CalculationOutcome
-    data class ValidationError(val message: String) : CalculationOutcome
+    data class PlafondExceeded(
+        val installment: Double,
+        val maxInstallment: Double,
+        val maxDsrPercent: Double = 95.0,
+        val tierLabel: String = "",
+        val actualDsrPercent: Double = 0.0,
+        val suggestedMaxPlafond: Long? = null,
+        val isMikro: Boolean = false,
+    ) : CalculationOutcome
+    data class TenorExceeded(
+        val requestedTenor: Int,
+        val maxTenor: Int,
+        val targetAge: Int,
+        val isPlatinumPlus: Boolean,
+        val title: String = "Tenor Melebihi Batas",
+        val reason: String = "",
+        val limitSource: TenorLimitSource = TenorLimitSource.AGE_MATURITY,
+    ) : CalculationOutcome
+    data class ValidationError(
+        val message: String,
+        val title: String = "Periksa Data",
+    ) : CalculationOutcome
 }
 
 data class SavedSimulation(
@@ -192,7 +227,8 @@ data class TenorScenario(
     val remainingSalary: Double,
     val dsrPercent: Double,
     val isOverLimit: Boolean,
-    val isNegativeNet: Boolean
+    val isNegativeNet: Boolean,
+    val maxDsrPercent: Double = 95.0,
 )
 
 const val DEFAULT_ADMIN_RATE_PERCENT = 4.0

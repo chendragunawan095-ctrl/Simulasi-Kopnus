@@ -14,10 +14,15 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Block
 import androidx.compose.material.icons.rounded.CalendarMonth
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.AlertDialog
@@ -50,6 +55,8 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.TextFieldValue
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.window.Dialog
+import androidx.compose.ui.window.DialogProperties
 import com.example.domain.LoanCalculator
 import com.example.ui.AlertDialogState
 import com.example.ui.theme.JetBrainsMono
@@ -300,48 +307,123 @@ fun SimulationAlertDialog(
     state: AlertDialogState,
     onDismiss: () -> Unit
 ) {
-    when (state) {
-        is AlertDialogState.PlafondExceeded -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                icon = {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.errorContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = "Peringatan plafond",
-                            tint = MaterialTheme.colorScheme.error,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                },
-                title = {
-                    Text(
-                        text = "Plafond Melebihi Batas",
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
+    val accentColor = when (state) {
+        is AlertDialogState.PlafondExceeded -> MaterialTheme.colorScheme.error
+        is AlertDialogState.TenorExceeded -> MaterialTheme.colorScheme.secondary
+        is AlertDialogState.Info -> MaterialTheme.colorScheme.error
+    }
+    val accentContainer = when (state) {
+        is AlertDialogState.PlafondExceeded -> MaterialTheme.colorScheme.errorContainer
+        is AlertDialogState.TenorExceeded -> MaterialTheme.colorScheme.secondaryContainer
+        is AlertDialogState.Info -> MaterialTheme.colorScheme.errorContainer
+    }
+    val titleText = when (state) {
+        is AlertDialogState.PlafondExceeded -> "Plafond Melebihi Batas DSR"
+        is AlertDialogState.TenorExceeded -> state.title
+        is AlertDialogState.Info -> state.title
+    }
+    val badgeText = when (state) {
+        is AlertDialogState.PlafondExceeded,
+        is AlertDialogState.TenorExceeded,
+        is AlertDialogState.Info -> "SIMULASI TIDAK DAPAT DILANJUTKAN"
+    }
+    val buttonTestTag = when (state) {
+        is AlertDialogState.PlafondExceeded -> "plafond_limit_ok_button"
+        is AlertDialogState.TenorExceeded -> "tenor_limit_ok_button"
+        is AlertDialogState.Info -> "info_dialog_ok_button"
+    }
+    val iconVector = when (state) {
+        is AlertDialogState.PlafondExceeded -> Icons.Rounded.WarningAmber
+        is AlertDialogState.TenorExceeded -> Icons.Rounded.WarningAmber
+        is AlertDialogState.Info -> Icons.Rounded.Block
+    }
+
+    Dialog(
+        onDismissRequest = onDismiss,
+        properties = DialogProperties(
+            usePlatformDefaultWidth = false,
+            dismissOnClickOutside = false,
+            dismissOnBackPress = true,
+        )
+    ) {
+        Surface(
+            shape = RoundedCornerShape(24.dp),
+            color = MaterialTheme.colorScheme.surface,
+            tonalElevation = 6.dp,
+            shadowElevation = 12.dp,
+            border = BorderStroke(1.dp, accentColor.copy(alpha = 0.25f)),
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 20.dp, vertical = 24.dp)
+                .widthIn(max = 420.dp)
+                .testTag("simulation_rejection_popup")
+        ) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(22.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(14.dp)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(64.dp)
+                        .clip(CircleShape)
+                        .background(accentContainer),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = iconVector,
+                        contentDescription = "Peringatan ketentuan simulasi",
+                        tint = accentColor,
+                        modifier = Modifier.size(34.dp)
                     )
-                },
-                text = {
-                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Text(
-                            text = "Angsuran melebihi batas maksimal 95% dari gaji bersih sesuai ketentuan. Silakan turunkan nominal plafond pinjaman.",
-                            style = MaterialTheme.typography.bodyMedium,
-                            textAlign = TextAlign.Center
+                }
+
+                Surface(
+                    color = accentContainer,
+                    shape = RoundedCornerShape(999.dp)
+                ) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.ExtraBold,
+                        color = accentColor,
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
+
+                Text(
+                    text = titleText,
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.ExtraBold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    textAlign = TextAlign.Center
+                )
+
+                // Exact reason box
+                when (state) {
+                    is AlertDialogState.PlafondExceeded -> {
+                        val dsrLabel = LoanCalculator.formatAdminRate(state.maxDsrPercent)
+                        val tierSuffix = if (state.tierLabel.isNotBlank()) " produk ${state.tierLabel}" else ""
+                        val mikroNote = if (state.isMikro) {
+                            " (berlaku untuk total angsuran Makro + Mikro)"
+                        } else ""
+                        val actualDsrNote = if (state.actualDsrPercent > 0.0) {
+                            " (${String.format(java.util.Locale.forLanguageTag("id-ID"), "%.1f", state.actualDsrPercent)}% gaji)"
+                        } else ""
+                        RejectionReasonCard(
+                            accentColor = accentColor,
+                            reason = "Angsuran$actualDsrNote melebihi batas maksimal DSR $dsrLabel% dari gaji bersih$tierSuffix$mikroNote. Turunkan nominal plafond atau perpanjang tenor jika masih tersedia."
                         )
                         Surface(
                             color = MaterialTheme.colorScheme.surfaceVariant,
-                            shape = RoundedCornerShape(10.dp),
+                            shape = RoundedCornerShape(14.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Column(
-                                modifier = Modifier.padding(12.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
+                                modifier = Modifier.padding(14.dp),
+                                verticalArrangement = Arrangement.spacedBy(6.dp)
                             ) {
                                 Text(
                                     text = "Angsuran hitung: Rp ${LoanCalculator.formatRupiah(state.installment)}",
@@ -351,87 +433,148 @@ fun SimulationAlertDialog(
                                     fontWeight = FontWeight.Bold
                                 )
                                 Text(
-                                    text = "Maks. 95% gaji: Rp ${LoanCalculator.formatRupiah(state.maxInstallment)}",
+                                    text = "Maks. $dsrLabel% gaji: Rp ${LoanCalculator.formatRupiah(state.maxInstallment)}",
                                     style = MaterialTheme.typography.bodyMedium,
-                                    fontFamily = JetBrainsMono
+                                    fontFamily = JetBrainsMono,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
                                 )
+                                state.suggestedMaxPlafond?.let { maxP ->
+                                    HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.6f))
+                                    Text(
+                                        text = "Saran maks. plafond: Rp ${LoanCalculator.formatRupiah(maxP.toDouble())}",
+                                        style = MaterialTheme.typography.bodyMedium,
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.Bold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
                             }
                         }
                     }
-                },
-                confirmButton = {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("plafond_limit_ok_button")
-                    ) {
-                        Text("Sesuaikan Plafond")
-                    }
-                }
-            )
-        }
-        is AlertDialogState.TenorExceeded -> {
-            val programNote = if (state.isPlatinumPlus) " (Platinum Plus)" else ""
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                icon = {
-                    Box(
-                        modifier = Modifier
-                            .size(52.dp)
-                            .clip(CircleShape)
-                            .background(MaterialTheme.colorScheme.secondaryContainer),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Icon(
-                            imageVector = Icons.Rounded.WarningAmber,
-                            contentDescription = "Peringatan tenor",
-                            tint = MaterialTheme.colorScheme.secondary,
-                            modifier = Modifier.size(30.dp)
+                    is AlertDialogState.TenorExceeded -> {
+                        val programNote = if (state.isPlatinumPlus) " (Platinum Plus)" else ""
+                        val bodyText = state.reason.ifBlank {
+                            "Tenor yang Anda masukkan (${state.requested} bulan) melebihi batas maksimal ${state.maxAllowed} bulan untuk batas usia akhir ${state.targetAge} tahun$programNote. Harap kurangi tenor pinjaman."
+                        }
+                        Surface(
+                            color = MaterialTheme.colorScheme.surfaceVariant,
+                            shape = RoundedCornerShape(14.dp),
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Row(
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 14.dp, vertical = 12.dp),
+                                horizontalArrangement = Arrangement.SpaceEvenly,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "Tenor Diinput",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${state.requested} bln",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.error
+                                    )
+                                }
+                                Box(
+                                    modifier = Modifier
+                                        .width(1.dp)
+                                        .height(34.dp)
+                                        .background(MaterialTheme.colorScheme.outlineVariant)
+                                )
+                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                    Text(
+                                        text = "Maks. Diizinkan",
+                                        style = MaterialTheme.typography.labelSmall,
+                                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                                    )
+                                    Text(
+                                        text = "${state.maxAllowed} bln",
+                                        style = MaterialTheme.typography.titleMedium,
+                                        fontFamily = JetBrainsMono,
+                                        fontWeight = FontWeight.ExtraBold,
+                                        color = MaterialTheme.colorScheme.primary
+                                    )
+                                }
+                            }
+                        }
+                        RejectionReasonCard(
+                            accentColor = accentColor,
+                            reason = bodyText
                         )
                     }
-                },
-                title = {
-                    Text(
-                        text = "Tenor Melebihi Batas",
-                        style = MaterialTheme.typography.titleLarge,
-                        textAlign = TextAlign.Center
-                    )
-                },
-                text = {
-                    Text(
-                        text = "Tenor yang Anda masukkan (${state.requested} bulan) melebihi batas maksimal ${state.maxAllowed} bulan untuk batas usia akhir ${state.targetAge} tahun$programNote. Harap kurangi tenor pinjaman.",
-                        style = MaterialTheme.typography.bodyMedium,
-                        textAlign = TextAlign.Center
-                    )
-                },
-                confirmButton = {
-                    Button(
-                        onClick = onDismiss,
-                        colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("tenor_limit_ok_button")
-                    ) {
-                        Text("Kembali")
+                    is AlertDialogState.Info -> {
+                        RejectionReasonCard(
+                            accentColor = accentColor,
+                            reason = state.message
+                        )
                     }
                 }
-            )
+
+                Text(
+                    text = "Perbaiki data sesuai ketentuan di atas agar simulasi dapat dilanjutkan.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
+                Button(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(14.dp),
+                    colors = ButtonDefaults.buttonColors(containerColor = accentColor),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(50.dp)
+                        .testTag(buttonTestTag)
+                ) {
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Rounded.ArrowBack,
+                        contentDescription = null,
+                        modifier = Modifier.size(18.dp)
+                    )
+                    Spacer(Modifier.width(8.dp))
+                    Text(
+                        text = "Kembali",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
         }
-        is AlertDialogState.Info -> {
-            AlertDialog(
-                onDismissRequest = onDismiss,
-                title = { Text(state.title) },
-                text = { Text(state.message, style = MaterialTheme.typography.bodyMedium) },
-                confirmButton = {
-                    TextButton(
-                        onClick = onDismiss,
-                        modifier = Modifier.testTag("info_dialog_ok_button")
-                    ) {
-                        Text("Mengerti")
-                    }
-                }
+    }
+}
+
+@Composable
+private fun RejectionReasonCard(
+    accentColor: Color,
+    reason: String
+) {
+    Surface(
+        color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.65f),
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(1.dp, accentColor.copy(alpha = 0.28f)),
+        modifier = Modifier.fillMaxWidth()
+    ) {
+        Column(
+            modifier = Modifier.padding(14.dp),
+            verticalArrangement = Arrangement.spacedBy(4.dp)
+        ) {
+            Text(
+                text = "Alasan Penolakan",
+                style = MaterialTheme.typography.labelMedium,
+                fontWeight = FontWeight.Bold,
+                color = accentColor
+            )
+            Text(
+                text = reason,
+                style = MaterialTheme.typography.bodyMedium,
+                color = MaterialTheme.colorScheme.onSurface
             )
         }
     }

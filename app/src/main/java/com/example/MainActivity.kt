@@ -589,6 +589,7 @@ private fun KopnusposApp(
                             livePreview = livePreview,
                             adminRatePercent = adminRatePercent,
                             formulaConfig = formulaConfig,
+                            insuranceTables = insuranceTables,
                             isScanningKtp = uiState.isScanningKtp,
                             onOpenKtpCamera = viewModel::openKtpCamera,
                             onCameraPermissionDenied = viewModel::notifyCameraPermissionDenied,

@@ -363,12 +363,29 @@ class LoanCalculatorTest {
     @Test
     fun rateMatrix_matchesOfficialTableAndBlocksMikroOnPlatinumPlus() {
         val config = com.example.domain.LoanFormulaConfig.DEFAULT
+        // Pensiun Sendiri
         assertEquals(0.85, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
-        assertEquals(1.00, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(1.15, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(1.75, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM_PLUS)!!, 0.0001)
+        assertEquals(0.80, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.05, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(1.10, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.40, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
         assertEquals(1.75, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.PLATINUM_PLUS)!!, 0.0001)
-        assertEquals(0.99, config.resolveRatePercent(PensionType.JANDA, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
-        assertEquals(1.10, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(1.45, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.55, config.resolveRatePercent(PensionType.SENDIRI, com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+
+        // Pensiun Janda / Duda
+        assertEquals(1.00, config.resolveRatePercent(PensionType.JANDA, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.25, config.resolveRatePercent(PensionType.JANDA, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(0.90, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.15, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+        assertEquals(1.20, config.resolveRatePercent(PensionType.JANDA, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.40, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
         assertEquals(1.80, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM_PLUS)!!, 0.0001)
+        assertEquals(1.45, config.resolveRatePercent(PensionType.JANDA, com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.REGULAR)!!, 0.0001)
+        assertEquals(1.55, config.resolveRatePercent(PensionType.DUDA, com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.PLATINUM)!!, 0.0001)
+
         assertFalse(config.isProgramAvailable(com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.PLATINUM_PLUS))
         assertTrue(config.isProgramAvailable(com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.PLATINUM))
 
@@ -497,21 +514,21 @@ class LoanCalculatorTest {
             )
         )
 
-        // 7.2 Janda: 39y 8m rejected, 39y 9m allowed
+        // 7.2.1 Janda: 44y 11m rejected, 45y 0m allowed
         assertEquals(
             null,
             LoanCalculator.getInsuranceRule(
                 type = PensionType.JANDA,
-                birthIso = "1987-04-30",
+                birthIso = "1982-01-30",
                 referenceIso = "2026-12-30",
                 config = config
             )
         )
-        val janda39y8mCalc = LoanCalculator.calculate(
+        val janda44Calc = LoanCalculator.calculate(
             form = LoanFormState(
                 printDateIso = "2026-12-30",
                 pensionType = PensionType.JANDA,
-                birthDateIso = "1987-04-30",
+                birthDateIso = "1982-01-30",
                 salaryDigits = "5000000",
                 plafondDigits = "50000000",
                 blockMode = BlockMode.EMPTY
@@ -519,13 +536,13 @@ class LoanCalculatorTest {
             tables = tables,
             config = config
         )
-        assertTrue(janda39y8mCalc is CalculationOutcome.ValidationError)
-        assertTrue((janda39y8mCalc as CalculationOutcome.ValidationError).message.contains("39 tahun 9 bulan"))
+        assertTrue(janda44Calc is CalculationOutcome.ValidationError)
+        assertTrue((janda44Calc as CalculationOutcome.ValidationError).message.contains("45 tahun"))
 
         assertNotNull(
             LoanCalculator.getInsuranceRule(
                 type = PensionType.JANDA,
-                birthIso = "1987-03-30",
+                birthIso = "1981-12-30",
                 referenceIso = "2026-12-30",
                 config = config
             )
@@ -561,6 +578,400 @@ class LoanCalculatorTest {
     }
 
     @Test
+    fun latestPolicy_enforcesPlafondCapsTenorLimitsDsr90MikroH1AndMigration() {
+        val config = com.example.domain.LoanFormulaConfig.DEFAULT
+        val tables = com.example.domain.DefaultInsuranceTables.DEFAULT_TABLES
+
+        // Tiering Plafon Caps (Tables 10.1 & 10.2)
+        assertEquals(500_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR, 60))
+        assertEquals(350_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.TAKE_OVER, com.example.domain.ProductTier.REGULAR, 65))
+        assertEquals(300_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.REGULAR, 58))
+        assertEquals(200_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR, 72))
+        assertEquals(200_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM, 75))
+        assertEquals(75_000_000L, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.PLATINUM_PLUS, 79))
+        assertEquals(300_000_000L, config.maxPlafondCapFor(PensionType.JANDA, com.example.domain.LoanProgram.NEW, com.example.domain.ProductTier.REGULAR, 68))
+        assertEquals(200_000_000L, config.maxPlafondCapFor(PensionType.DUDA, com.example.domain.LoanProgram.TOP_UP, com.example.domain.ProductTier.REGULAR, 71))
+        assertEquals(null, config.maxPlafondCapFor(PensionType.SENDIRI, com.example.domain.LoanProgram.MIKRO, com.example.domain.ProductTier.REGULAR, 60))
+
+        // Platinum Plus plafond > 75jt rejected even if salary is huge
+        val overCap = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = "2026-12-30",
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1947-12-30",
+                salaryDigits = "20000000",
+                plafondDigits = "80000000",
+                ratePercentText = "1.75",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        )
+        assertTrue(overCap is CalculationOutcome.ValidationError)
+
+        // Platinum Plus DSR 90%: salary 5jt -> max installment 4.5jt
+        // 75jt, 36 bln, 1.75% -> (75M*0.0175*36 + 75M)/36 = 3,395,833 (ok)
+        // salary 3.6jt -> max 90% = 3.24jt -> PlafondExceeded with maxDsrPercent = 90.0!
+        val overDsr90 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = "2026-12-30",
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1947-12-30",
+                salaryDigits = "3600000",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "36",
+                plafondDigits = "75000000",
+                ratePercentText = "1.75",
+                manualInsuranceRateText = "28.25",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        )
+        assertTrue(overDsr90 is CalculationOutcome.PlafondExceeded)
+        assertEquals(90.0, (overDsr90 as CalculationOutcome.PlafondExceeded).maxDsrPercent, 0.001)
+
+        // Tenor limits: Platinum 69, Platinum Plus 60, Duda Regular 180
+        assertEquals(69, config.sendiriRules.platinum.maxTenorMonths)
+        assertEquals(60, config.sendiriRules.platinumPlus.maxTenorMonths)
+        assertEquals(180, config.dudaRules.regular.maxTenorMonths)
+
+        // Mikro H-1 rule: remaining macro tenor 25 -> tenor 25 exceeds max 24
+        val mikroOver = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = "2026-12-30",
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1966-01-01",
+                salaryDigits = "5000000",
+                loanProgram = com.example.domain.LoanProgram.MIKRO,
+                remainingMacroTenorText = "25",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "25",
+                plafondDigits = "20000000",
+                ratePercentText = "1.45",
+                manualInsuranceRateText = "1.357",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        )
+        assertTrue(mikroOver is CalculationOutcome.TenorExceeded)
+        assertEquals(24, (mikroOver as CalculationOutcome.TenorExceeded).maxTenor)
+    }
+
+    @Test
+    fun policyRejections_stateExactReasonsForEveryViolationType() {
+        val tables = com.example.domain.DefaultInsuranceTables.DEFAULT_TABLES
+        val config = com.example.domain.LoanFormulaConfig.DEFAULT
+        val ref = "2026-12-30"
+
+        // 1. Janda age 44 -> rejected specifically for minimum 45 tahun (Regular)
+        val janda44 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.JANDA,
+                birthDateIso = "1982-12-30", // exact 44 thn
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "1.00",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Usia Belum Memenuhi Syarat", janda44.title)
+        assertTrue(janda44.message.contains("45 tahun"))
+        assertTrue(janda44.message.contains("Pensiun Janda"))
+
+        // 2. Sendiri Asabri age 52 -> minimal 53 tahun
+        val asabri52 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                pensionInstitution = com.example.domain.PensionInstitution.ASABRI,
+                birthDateIso = "1974-12-30", // exact 52 thn
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "0.85",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Usia Belum Memenuhi Syarat", asabri52.title)
+        assertTrue(asabri52.message.contains("Asabri"))
+        assertTrue(asabri52.message.contains("53 tahun"))
+
+        // 3. Sendiri Taspen age 54 -> minimal 55 tahun
+        val taspen54 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                pensionInstitution = com.example.domain.PensionInstitution.TASPEN,
+                birthDateIso = "1972-12-30", // exact 54 thn
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "0.85",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Usia Belum Memenuhi Syarat", taspen54.title)
+        assertTrue(taspen54.message.contains("Taspen"))
+        assertTrue(taspen54.message.contains("55 tahun"))
+
+        // 4. Duda age 49 -> minimal 50 tahun
+        val duda49 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.DUDA,
+                birthDateIso = "1977-12-30", // exact 49 thn
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "1.00",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Usia Belum Memenuhi Syarat", duda49.title)
+        assertTrue(duda49.message.contains("50 tahun"))
+
+        // 5. Age 83 -> exceeds max entry age 82 tahun (Platinum Plus)
+        val age83 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1943-12-30", // exact 83 thn
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "1.75",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Usia Melebihi Batas Maksimal", age83.title)
+        assertTrue(age83.message.contains("82 tahun"))
+        assertTrue(age83.message.contains("Platinum Plus"))
+
+        // 6. Age 82 thn 6 bln -> rounded age hits 83 (maturity), exact message!
+        val age82m6 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1944-06-30", // 82 thn 6 bln -> rounded 83
+                salaryDigits = "5000000",
+                plafondDigits = "50000000",
+                ratePercentText = "1.75",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Sisa Tenor / Asuransi Tidak Cukup", age82m6.title)
+        assertTrue(age82m6.message.contains("83 tahun"))
+        assertTrue(age82m6.message.contains("pembulatan"))
+
+        // 7. Mikro on Platinum Plus -> rejected with explicit Platinum Plus unavailability reason
+        val mikroPlatPlus = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1947-12-30", // 79 thn -> Platinum Plus
+                loanProgram = com.example.domain.LoanProgram.MIKRO,
+                salaryDigits = "5000000",
+                plafondDigits = "30000000",
+                ratePercentText = "1.55",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Program Tidak Tersedia", mikroPlatPlus.title)
+        assertTrue(mikroPlatPlus.message.contains("Mikro"))
+        assertTrue(mikroPlatPlus.message.contains("Platinum Plus"))
+
+        // 8. Platinum age 74 tenor 65 -> binding source is INSURANCE_TABLE (row 60 - buffer 3 = 57)
+        val plat74Over = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1952-12-30", // 74 thn -> Platinum, group 3 (rows 60, 72)
+                salaryDigits = "10000000",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "65",
+                plafondDigits = "50000000",
+                ratePercentText = "1.15",
+                manualInsuranceRateText = "29.677",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.TenorExceeded
+        assertEquals(com.example.domain.TenorLimitSource.INSURANCE_TABLE, plat74Over.limitSource)
+        assertEquals("Tenor Melebihi Tabel Asuransi", plat74Over.title)
+        assertEquals(57, plat74Over.maxTenor)
+        assertTrue(plat74Over.reason.contains("tabel asuransi"))
+        assertTrue(plat74Over.reason.contains("60 bulan"))
+
+        // 9. Platinum Plus age 77 tenor 61 -> binding source is PRODUCT_TIER_CAP (60 months)
+        val platPlus77Over = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1949-12-30", // 77 thn -> Platinum Plus (default overlap)
+                selectedTier = com.example.domain.ProductTier.PLATINUM_PLUS,
+                salaryDigits = "10000000",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "61",
+                plafondDigits = "50000000",
+                ratePercentText = "1.75",
+                manualInsuranceRateText = "30.175",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.TenorExceeded
+        assertEquals(com.example.domain.TenorLimitSource.PRODUCT_TIER_CAP, platPlus77Over.limitSource)
+        assertEquals("Tenor Melebihi Batas Produk", platPlus77Over.title)
+        assertEquals(60, platPlus77Over.maxTenor)
+        assertTrue(platPlus77Over.reason.contains("Platinum Plus"))
+        assertTrue(platPlus77Over.reason.contains("60 bulan"))
+
+        // 10. Mikro H-1 with remainingMacro = 20 and requested tenor 20 -> MIKRO_H_MINUS_1 (max 19)
+        val mikroH1 = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1966-01-01", // 60 thn
+                loanProgram = com.example.domain.LoanProgram.MIKRO,
+                remainingMacroTenorText = "20",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "20",
+                salaryDigits = "5000000",
+                plafondDigits = "20000000",
+                ratePercentText = "1.45",
+                manualInsuranceRateText = "1.357",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.TenorExceeded
+        assertEquals(com.example.domain.TenorLimitSource.MIKRO_H_MINUS_1, mikroH1.limitSource)
+        assertEquals("Tenor Mikro Melebihi H-1", mikroH1.title)
+        assertEquals(19, mikroH1.maxTenor)
+        assertTrue(mikroH1.reason.contains("H-1"))
+
+        // 11. Mikro with remainingMacro = 1 -> rejected because minimum is 2 months
+        val mikroTooShort = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1966-01-01",
+                loanProgram = com.example.domain.LoanProgram.MIKRO,
+                remainingMacroTenorText = "1",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "1",
+                salaryDigits = "5000000",
+                plafondDigits = "10000000",
+                ratePercentText = "1.45",
+                manualInsuranceRateText = "0.703",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Tenor Mikro Tidak Memenuhi", mikroTooShort.title)
+        assertTrue(mikroTooShort.message.contains("2 bulan"))
+
+        // 12. Tiering Plafon Cap: Sendiri Regular age 65 Take Over 400jt -> max 350.000.000
+        val capTakeOver = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                loanProgram = com.example.domain.LoanProgram.TAKE_OVER,
+                birthDateIso = "1961-12-30", // 65 thn
+                salaryDigits = "20000000",
+                plafondDigits = "400000000",
+                ratePercentText = "0.80",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Plafond Melebihi Tiering Usia", capTakeOver.title)
+        assertTrue(capTakeOver.message.contains("61–70 thn"))
+        assertTrue(capTakeOver.message.contains("Take Over"))
+        assertTrue(capTakeOver.message.contains("350.000.000"))
+
+        // 13. Tiering Plafon Cap: Sendiri Regular age 58 Top Up 350jt -> max 300.000.000
+        val capTopUp = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                loanProgram = com.example.domain.LoanProgram.TOP_UP,
+                birthDateIso = "1968-12-30", // 58 thn
+                salaryDigits = "20000000",
+                plafondDigits = "350000000",
+                ratePercentText = "1.10",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Plafond Melebihi Tiering Usia", capTopUp.title)
+        assertTrue(capTopUp.message.contains("s/d 60 thn"))
+        assertTrue(capTopUp.message.contains("Top Up"))
+        assertTrue(capTopUp.message.contains("300.000.000"))
+
+        // 14. DSR Platinum Plus 90% returns tierLabel, actualDsrPercent, and suggestedMaxPlafond
+        val dsrPlatPlus = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1947-12-30", // 79 thn -> Platinum Plus
+                salaryDigits = "3600000",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "36",
+                plafondDigits = "75000000",
+                ratePercentText = "1.75",
+                manualInsuranceRateText = "28.25",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.PlafondExceeded
+        assertEquals(90.0, dsrPlatPlus.maxDsrPercent, 0.001)
+        assertEquals("Platinum Plus", dsrPlatPlus.tierLabel)
+        assertTrue(dsrPlatPlus.actualDsrPercent > 90.0)
+        assertTrue((dsrPlatPlus.suggestedMaxPlafond ?: 0L) in 1_000_000L..75_000_000L)
+
+        // 15. Negative net disbursement returns clear title and breakdown
+        val negNet = LoanCalculator.calculate(
+            form = LoanFormState(
+                printDateIso = ref,
+                pensionType = PensionType.SENDIRI,
+                birthDateIso = "1966-01-01",
+                salaryDigits = "5000000",
+                inputMode = InputMode.MANUAL,
+                manualTenorText = "24",
+                plafondDigits = "20000000",
+                takeoverDigits = "19500000",
+                ratePercentText = "0.85",
+                manualInsuranceRateText = "2.54",
+                blockMode = BlockMode.EMPTY,
+            ),
+            tables = tables,
+            config = config,
+        ) as CalculationOutcome.ValidationError
+        assertEquals("Terima Bersih Negatif", negNet.title)
+        assertTrue(negNet.message.contains("Take Over"))
+        assertTrue(negNet.message.contains("Asuransi"))
+    }
+
+    @Test
     fun welcomeVoice_extractsCleanFirstNameFromUsername() {
         assertEquals("Cendra", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("cendra070"))
         assertEquals("Siti", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("siti.rahma99"))
@@ -569,4 +980,5 @@ class LoanCalculatorTest {
         assertEquals("rekan", com.example.ui.WelcomeVoiceSpeaker.extractSpokenName("12345"))
     }
 }
+
 

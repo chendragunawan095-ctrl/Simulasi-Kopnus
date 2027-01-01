@@ -307,9 +307,11 @@ object PdfAndQrExporter {
         canvas.drawText("NASABAH / DEBITUR", leftCenter, y, signHeadingPaint)
         canvas.drawText("PETUGAS / KREDITUR", rightCenter, y, signHeadingPaint)
 
-        // Draw AO signature bitmap if available (scaled by user's signatureSizeLevel)
+        // Draw AO signature bitmap if available and signature feature is enabled
         var extraSigSpace = 0f
-        if (signaturePath.isNotBlank() && File(signaturePath).exists()) {
+        if (!com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED &&
+            signaturePath.isNotBlank() && File(signaturePath).exists()
+        ) {
             val sigBitmap = BitmapFactory.decodeFile(signaturePath)
             if (sigBitmap != null) {
                 val sizeScale = SignatureSizeHelper.levelToScale(signatureSizeLevel)

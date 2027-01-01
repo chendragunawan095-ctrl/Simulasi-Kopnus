@@ -429,7 +429,11 @@ fun StepTandaTangan(
 
         SectionCard(
             title = "Tanda Tangan Digital & Foto Galeri",
-            subtitle = "Ambil foto tanda tangan dari galeri — latar kertas otomatis dihapus bersih untuk ditempel rapi di semua formulir A4.",
+            subtitle = if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                com.example.form.util.SignatureFeaturePolicy.DISABLED_SHORT_NOTE
+            } else {
+                "Ambil foto tanda tangan dari galeri — latar kertas otomatis dihapus bersih untuk ditempel rapi di semua formulir A4."
+            },
             icon = Icons.Rounded.Draw,
             accentOrange = true
         ) {

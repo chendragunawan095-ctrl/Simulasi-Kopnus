@@ -19,6 +19,7 @@ import com.example.form.model.PdfInkColor
 import com.example.form.pdf.GeneratedPdfBundle
 import com.example.form.pdf.KopnusPdfEngine
 import com.example.form.pdf.PdfPrintHelper
+import com.example.form.util.SignatureFeaturePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -110,13 +111,27 @@ class KopnusViewModel(
     private val _snackbarMessage = MutableStateFlow<String?>(null)
     val snackbarMessage: StateFlow<String?> = _snackbarMessage.asStateFlow()
 
+    init {
+        if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            viewModelScope.launch {
+                withContext(Dispatchers.IO) {
+                    repository.clearAllSavedSignatures()
+                }
+                _editor.update { st ->
+                    val cleaned = SignatureFeaturePolicy.sanitizePayload(st.payload)
+                    if (cleaned.size != st.payload.size) st.copy(payload = cleaned) else st
+                }
+            }
+        }
+    }
+
     fun clearSnackbar() {
         _snackbarMessage.value = null
     }
 
     fun startNewApplication() {
         val defaults = branchDefaults.value
-        val payload = FormKeys.defaultPayload(defaults)
+        val payload = SignatureFeaturePolicy.sanitizePayload(FormKeys.defaultPayload(defaults))
         _editor.value = EditorState(
             editingId = null,
             payload = payload,
@@ -130,7 +145,9 @@ class KopnusViewModel(
 
     fun startNewApplicationWithPrefill(prefill: Map<String, String>) {
         val defaults = branchDefaults.value
-        val merged = FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + prefill.filterValues { it.isNotBlank() })
+        val merged = SignatureFeaturePolicy.sanitizePayload(
+            FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + prefill.filterValues { it.isNotBlank() })
+        )
         val forms = FormKeys.defaultSelectedForms(merged).toMutableSet()
         if (merged[FormKeys.JENIS_PINJAMAN] == "TAKE_OVER") {
             forms.add(KopnusFormType.DANTAL_ANGGOTA.code)
@@ -149,7 +166,9 @@ class KopnusViewModel(
 
     fun openApplication(doc: LoanApplicationDoc) {
         val defaults = branchDefaults.value
-        val mergedPayload = FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + doc.payload)
+        val mergedPayload = SignatureFeaturePolicy.sanitizePayload(
+            FormKeys.applyInitialLinks(FormKeys.defaultPayload(defaults) + doc.payload)
+        )
         val forms = if (doc.selectedForms.isEmpty()) {
             FormKeys.defaultSelectedForms(mergedPayload).toSet()
         } else {
@@ -167,6 +186,13 @@ class KopnusViewModel(
     }
 
     fun updateField(key: String, value: String) {
+        if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED &&
+            key in SignatureFeaturePolicy.ALL_SIGNATURE_KEYS &&
+            value.isNotBlank()
+        ) {
+            _snackbarMessage.value = SignatureFeaturePolicy.DISABLED_MESSAGE
+            return
+        }
         _editor.update { st ->
             val newPayload = FormKeys.applyRelationalSync(st.payload, key, value)
             // Smart auto-selection when key triggers change
@@ -319,7 +345,11 @@ class KopnusViewModel(
             val newNip = nip?.trim() ?: current.petugasNik
             val newBranch = branch?.trim()?.takeIf { it.isNotEmpty() } ?: current.namaCabang
             val newKota = branch?.trim()?.takeIf { it.isNotEmpty() } ?: current.kotaCabang
-            val newSig = signature ?: current.aoSignature
+            val newSig = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                ""
+            } else {
+                signature ?: current.aoSignature
+            }
             val newSize = aoSigSize?.let { com.example.form.util.SignatureSizeHelper.clamp(it) } ?: current.aoSigSize
             if (newName == current.petugasNama &&
                 newNip == current.petugasNik &&
@@ -356,10 +386,14 @@ class KopnusViewModel(
                         updated[FormKeys.PETUGAS_NIK] = newNip
                     }
                 }
-                if (signature != null) {
-                    val existingSig = updated[FormKeys.SIG_AO].orEmpty()
-                    if (existingSig.isBlank() || existingSig == current.aoSignature) {
-                        updated[FormKeys.SIG_AO] = newSig
+                if (signature != null || SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                    if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                        updated.remove(FormKeys.SIG_AO)
+                    } else {
+                        val existingSig = updated[FormKeys.SIG_AO].orEmpty()
+                        if (existingSig.isBlank() || existingSig == current.aoSignature) {
+                            updated[FormKeys.SIG_AO] = newSig
+                        }
                     }
                 }
                 if (aoSigSize != null) {
@@ -409,7 +443,12 @@ class KopnusViewModel(
                 targetFormKota = cleanMainBranch
                 needsFormSave = true
             }
-            if (targetFormSig.isBlank() && signaturePath.isNotBlank()) {
+            if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                if (targetFormSig.isNotBlank()) {
+                    targetFormSig = ""
+                    needsFormSave = true
+                }
+            } else if (targetFormSig.isBlank() && signaturePath.isNotBlank()) {
                 val encodedFromFile = withContext(Dispatchers.IO) {
                     runCatching {
                         val file = java.io.File(signaturePath)
@@ -441,7 +480,8 @@ class KopnusViewModel(
             val missingMainName = cleanMainName.isBlank() && current.petugasNama.isNotBlank()
             val missingMainNip = cleanMainNip.isBlank() && current.petugasNik.isNotBlank()
             val missingMainBranch = cleanMainBranch.isBlank() && current.namaCabang.isNotBlank()
-            val missingMainSig = (signaturePath.isBlank() || !java.io.File(signaturePath).exists()) &&
+            val missingMainSig = !SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED &&
+                (signaturePath.isBlank() || !java.io.File(signaturePath).exists()) &&
                 current.aoSignature.isNotBlank()
             if (missingMainName || missingMainNip || missingMainBranch || missingMainSig) {
                 onFillMainAo(
@@ -455,6 +495,10 @@ class KopnusViewModel(
     }
 
     fun setStampAoSignature(enabled: Boolean) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            _snackbarMessage.value = com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE
+            return
+        }
         calibrationStore.setStampAoSignature(enabled)
         _stampAoSignature.value = enabled
         _snackbarMessage.value = if (enabled) {
@@ -465,6 +509,10 @@ class KopnusViewModel(
     }
 
     fun setStampAdminSignature(enabled: Boolean) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            _snackbarMessage.value = com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE
+            return
+        }
         calibrationStore.setStampAdminSignature(enabled)
         _stampAdminSignature.value = enabled
         _snackbarMessage.value = if (enabled) {
@@ -475,6 +523,10 @@ class KopnusViewModel(
     }
 
     fun setStampKacabSignature(enabled: Boolean) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            _snackbarMessage.value = com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE
+            return
+        }
         calibrationStore.setStampKacabSignature(enabled)
         _stampKacabSignature.value = enabled
         _snackbarMessage.value = if (enabled) {

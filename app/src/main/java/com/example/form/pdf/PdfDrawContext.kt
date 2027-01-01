@@ -627,6 +627,7 @@ class PdfDrawContext(
     }
 
     fun drawSignatureBox(sigKey: String, leftN: Float, topN: Float, rightN: Float, bottomN: Float, strokePt: Float = 1.4f) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) return
         val encoded = get(sigKey)
         if (encoded.isBlank()) return
         drawAdjustedSignature(sigKey, encoded, leftN, topN, rightN, bottomN, strokePt)
@@ -641,6 +642,7 @@ class PdfDrawContext(
         fallbackKey: String = FormKeys.SIG_PETUGAS,
         strokePt: Float = 1.4f
     ) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) return
         val allowed = when (primaryKey) {
             FormKeys.SIG_AO -> stampAoSignature
             FormKeys.SIG_ADMIN -> stampAdminSignature

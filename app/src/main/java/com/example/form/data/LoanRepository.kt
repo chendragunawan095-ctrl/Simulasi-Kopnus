@@ -9,8 +9,10 @@ import com.example.form.model.FormKeys
 import com.example.form.model.JenisPinjaman
 import com.example.form.model.LoanApplicationDoc
 import com.example.form.util.IndoFormat
+import com.example.form.util.SignatureFeaturePolicy
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 import org.json.JSONArray
 import org.json.JSONObject
@@ -36,7 +38,9 @@ class LoanRepository(private val dao: LoanDao) {
         val now = System.currentTimeMillis()
         val id = existingId?.takeIf { it.isNotBlank() } ?: UUID.randomUUID().toString()
         val existing = existingId?.takeIf { it.isNotBlank() }?.let { dao.getById(it) }
-        val cleanPayload = payload.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+        val cleanPayload = SignatureFeaturePolicy.sanitizePayload(
+            payload.filter { (k, v) -> k.isNotBlank() && v.isNotBlank() }
+        )
 
         val customerName = cleanPayload[FormKeys.NAMA_LENGKAP].orEmpty().ifBlank { "Nasabah Baru" }.take(120)
         val nik = cleanPayload[FormKeys.NIK].orEmpty().take(32)
@@ -116,9 +120,9 @@ class LoanRepository(private val dao: LoanDao) {
                 kacabNama = defaults.kacabNama.ifBlank { defaults.mengetahuiNama }.take(120),
                 kacabNik = defaults.kacabNik.take(60),
                 kacabNoRek = defaults.kacabNoRek.take(60),
-                aoSignature = defaults.aoSignature,
-                adminSignature = defaults.adminSignature,
-                kacabSignature = defaults.kacabSignature,
+                aoSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else defaults.aoSignature,
+                adminSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else defaults.adminSignature,
+                kacabSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else defaults.kacabSignature,
                 aoSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.aoSigSize),
                 adminSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.adminSigSize),
                 kacabSigSize = com.example.form.util.SignatureSizeHelper.clamp(defaults.kacabSigSize),
@@ -126,6 +130,44 @@ class LoanRepository(private val dao: LoanDao) {
             )
         )
         Result.success(Unit)
+    } catch (e: CancellationException) {
+        throw e
+    } catch (e: Exception) {
+        Result.failure(e)
+    }
+
+    /**
+     * Erases all previously stored signature values across branch defaults and saved
+     * application drafts without touching names, NIPs, branch info, or application data.
+     */
+    suspend fun clearAllSavedSignatures(): Result<Int> = try {
+        var clearedCount = 0
+        val currentDefaults = dao.getBranchDefaults()
+        if (currentDefaults != null && (
+                currentDefaults.aoSignature.isNotBlank() ||
+                    currentDefaults.adminSignature.isNotBlank() ||
+                    currentDefaults.kacabSignature.isNotBlank()
+                )
+        ) {
+            dao.saveBranchDefaults(
+                currentDefaults.copy(
+                    aoSignature = "",
+                    adminSignature = "",
+                    kacabSignature = ""
+                )
+            )
+            clearedCount++
+        }
+        val entities = dao.observeAll().first()
+        for (entity in entities) {
+            val map = decodeMap(entity.payloadJson)
+            if (SignatureFeaturePolicy.ALL_SIGNATURE_KEYS.any { !map[it].isNullOrBlank() }) {
+                val cleaned = map - SignatureFeaturePolicy.ALL_SIGNATURE_KEYS
+                dao.upsert(entity.copy(payloadJson = encodeMap(cleaned)))
+                clearedCount++
+            }
+        }
+        Result.success(clearedCount)
     } catch (e: CancellationException) {
         throw e
     } catch (e: Exception) {
@@ -249,7 +291,7 @@ class LoanRepository(private val dao: LoanDao) {
                 jenisPinjaman = jenis,
                 plafon = plafon,
                 status = safeStatus,
-                payloadJson = encodeMap(payloadMap),
+                payloadJson = encodeMap(SignatureFeaturePolicy.sanitizePayload(payloadMap)),
                 selectedFormsJson = JSONArray(selectedForms).toString(),
                 createdAtMillis = createdAt,
                 updatedAtMillis = updatedAt
@@ -305,7 +347,7 @@ class LoanRepository(private val dao: LoanDao) {
         jenisPinjaman = jenisPinjaman,
         plafon = plafon,
         status = status,
-        payload = decodeMap(payloadJson),
+        payload = SignatureFeaturePolicy.sanitizePayload(decodeMap(payloadJson)),
         selectedForms = decodeList(selectedFormsJson),
         createdAtMillis = createdAtMillis,
         updatedAtMillis = updatedAtMillis
@@ -326,9 +368,9 @@ class LoanRepository(private val dao: LoanDao) {
         kacabNama = kacabNama,
         kacabNik = kacabNik,
         kacabNoRek = kacabNoRek,
-        aoSignature = aoSignature,
-        adminSignature = adminSignature,
-        kacabSignature = kacabSignature,
+        aoSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else aoSignature,
+        adminSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else adminSignature,
+        kacabSignature = if (SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) "" else kacabSignature,
         aoSigSize = com.example.form.util.SignatureSizeHelper.clamp(aoSigSize),
         adminSigSize = com.example.form.util.SignatureSizeHelper.clamp(adminSigSize),
         kacabSigSize = com.example.form.util.SignatureSizeHelper.clamp(kacabSigSize),

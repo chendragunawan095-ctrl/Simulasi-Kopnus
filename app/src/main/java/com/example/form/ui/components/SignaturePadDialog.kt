@@ -31,6 +31,7 @@ import androidx.compose.material.icons.rounded.AutoFixHigh
 import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Draw
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.PhotoLibrary
 import androidx.compose.material.icons.rounded.Remove
 import androidx.compose.material3.Button
@@ -58,6 +59,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
@@ -114,20 +116,23 @@ fun SignatureSlotCard(
     sizeLevel: Int? = null,
     onSizeLevelChange: ((Int) -> Unit)? = null
 ) {
+    val temporarilyLocked = com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED
     var showPad by remember { mutableStateOf(false) }
     var pendingGalleryUri by remember { mutableStateOf<Uri?>(null) }
+    var disabledFeatureName by remember { mutableStateOf<String?>(null) }
 
     val pickImageLauncher = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
-        if (uri != null) {
+        if (uri != null && !temporarilyLocked) {
             pendingGalleryUri = uri
         }
     }
 
-    val isImage = remember(encoded) { SignatureCodec.isImageSignature(encoded) }
-    val previewBmp = remember(encoded) {
-        if (isImage) SignatureCodec.decodeBitmap(encoded) else null
+    val effectiveEncoded = if (temporarilyLocked) "" else encoded
+    val isImage = remember(effectiveEncoded) { SignatureCodec.isImageSignature(effectiveEncoded) }
+    val previewBmp = remember(effectiveEncoded) {
+        if (isImage) SignatureCodec.decodeBitmap(effectiveEncoded) else null
     }
     DisposableEffect(previewBmp) {
         onDispose {
@@ -139,14 +144,14 @@ fun SignatureSlotCard(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
         border = BorderStroke(
-            width = if (enabled && encoded.isNotBlank()) 1.5.dp else 1.dp,
+            width = if (enabled && !temporarilyLocked && effectiveEncoded.isNotBlank()) 1.5.dp else 1.dp,
             color = when {
-                !enabled -> MaterialTheme.colorScheme.outlineVariant
-                encoded.isNotBlank() -> KopnusNavy.copy(alpha = 0.45f)
+                !enabled || temporarilyLocked -> MaterialTheme.colorScheme.outlineVariant
+                effectiveEncoded.isNotBlank() -> KopnusNavy.copy(alpha = 0.45f)
                 else -> MaterialTheme.colorScheme.outline
             }
         ),
-        color = if (enabled) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
+        color = if (enabled && !temporarilyLocked) MaterialTheme.colorScheme.surface else MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.35f)
     ) {
         Column(
             modifier = Modifier.padding(12.dp),
@@ -162,11 +167,15 @@ fun SignatureSlotCard(
                         text = label,
                         style = MaterialTheme.typography.titleSmall,
                         fontWeight = FontWeight.Bold,
-                        color = if (enabled) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                        color = if (enabled && !temporarilyLocked) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                    val infoText = if (!enabled && !disabledMessage.isNullOrBlank()) disabledMessage else subtitle
+                    val infoText = when {
+                        temporarilyLocked -> com.example.form.util.SignatureFeaturePolicy.DISABLED_SHORT_NOTE
+                        !enabled && !disabledMessage.isNullOrBlank() -> disabledMessage
+                        else -> subtitle
+                    }
                     if (!infoText.isNullOrBlank()) {
                         Text(
                             text = infoText,
@@ -177,7 +186,31 @@ fun SignatureSlotCard(
                         )
                     }
                 }
-                if (enabled && encoded.isNotBlank()) {
+                if (temporarilyLocked) {
+                    Surface(
+                        color = MaterialTheme.colorScheme.secondaryContainer,
+                        shape = RoundedCornerShape(999.dp)
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.spacedBy(4.dp),
+                            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Rounded.Lock,
+                                contentDescription = null,
+                                tint = MaterialTheme.colorScheme.secondary,
+                                modifier = Modifier.size(12.dp)
+                            )
+                            Text(
+                                text = "Nonaktif",
+                                style = MaterialTheme.typography.labelSmall,
+                                fontWeight = FontWeight.SemiBold,
+                                color = MaterialTheme.colorScheme.secondary
+                            )
+                        }
+                    }
+                } else if (enabled && effectiveEncoded.isNotBlank()) {
                     Surface(
                         color = if (isImage) EmeraldContainer else PosOrangeContainer,
                         shape = RoundedCornerShape(999.dp)
@@ -196,7 +229,13 @@ fun SignatureSlotCard(
             if (enabled) {
                 // Preview box (checkerboard when image is present so transparency is visible)
                 Surface(
-                    onClick = { showPad = true },
+                    onClick = {
+                        if (temporarilyLocked) {
+                            disabledFeatureName = label
+                        } else {
+                            showPad = true
+                        }
+                    },
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(86.dp)
@@ -205,10 +244,36 @@ fun SignatureSlotCard(
                     border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
                     color = Color.White
                 ) {
-                    Box(modifier = Modifier.fillMaxSize().clip(RoundedCornerShape(12.dp))) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .clip(RoundedCornerShape(12.dp))
+                    ) {
                         val safeLevel = SignatureSizeHelper.clamp(sizeLevel ?: SignatureSizeHelper.DEFAULT_LEVEL)
                         val previewScale = SignatureSizeHelper.levelToScale(safeLevel).coerceIn(0.45f, 1.55f)
-                        if (encoded.isNotBlank()) {
+                        if (temporarilyLocked) {
+                            Row(
+                                modifier = Modifier
+                                    .align(Alignment.Center)
+                                    .padding(horizontal = 12.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Rounded.Lock,
+                                    contentDescription = null,
+                                    tint = MaterialTheme.colorScheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Text(
+                                    text = com.example.form.util.SignatureFeaturePolicy.DISABLED_CLEARED_PLACEHOLDER,
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                                    maxLines = 2,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                        } else if (effectiveEncoded.isNotBlank()) {
                             if (isImage && previewBmp != null) {
                                 CheckerboardBackground(
                                     modifier = Modifier.fillMaxSize(),
@@ -229,7 +294,7 @@ fun SignatureSlotCard(
                                         )
                                 )
                             } else {
-                                val strokes = remember(encoded) { SignatureCodec.decode(encoded) }
+                                val strokes = remember(effectiveEncoded) { SignatureCodec.decode(effectiveEncoded) }
                                 Canvas(
                                     modifier = Modifier
                                         .fillMaxSize()
@@ -279,8 +344,8 @@ fun SignatureSlotCard(
                     }
                 }
 
-                // Size stepper (default 0, range -10..+15) when signature exists
-                if (encoded.isNotBlank() && sizeLevel != null && onSizeLevelChange != null) {
+                // Size stepper (default 0, range -10..+15) when signature exists and feature is active
+                if (!temporarilyLocked && effectiveEncoded.isNotBlank() && sizeLevel != null && onSizeLevelChange != null) {
                     val safeLevel = SignatureSizeHelper.clamp(sizeLevel)
                     Surface(
                         color = KopnusNavyContainer.copy(alpha = 0.45f),
@@ -375,13 +440,17 @@ fun SignatureSlotCard(
                 ) {
                     Button(
                         onClick = {
-                            pickImageLauncher.launch(
-                                PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
-                            )
+                            if (temporarilyLocked) {
+                                disabledFeatureName = "Galeri Bersih — $label"
+                            } else {
+                                pickImageLauncher.launch(
+                                    PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                )
+                            }
                         },
                         colors = ButtonDefaults.buttonColors(
-                            containerColor = PosOrange,
-                            contentColor = Color.White
+                            containerColor = if (temporarilyLocked) MaterialTheme.colorScheme.surfaceVariant else PosOrange,
+                            contentColor = if (temporarilyLocked) MaterialTheme.colorScheme.onSurfaceVariant else Color.White
                         ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
@@ -391,7 +460,7 @@ fun SignatureSlotCard(
                             .testTag("${testTagPrefix}_gallery_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.PhotoLibrary,
+                            imageVector = if (temporarilyLocked) Icons.Rounded.Lock else Icons.Rounded.PhotoLibrary,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -400,7 +469,20 @@ fun SignatureSlotCard(
                     }
 
                     OutlinedButton(
-                        onClick = { showPad = true },
+                        onClick = {
+                            if (temporarilyLocked) {
+                                disabledFeatureName = "Gambar — $label"
+                            } else {
+                                showPad = true
+                            }
+                        },
+                        border = BorderStroke(
+                            1.dp,
+                            if (temporarilyLocked) MaterialTheme.colorScheme.outlineVariant else MaterialTheme.colorScheme.outline
+                        ),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = if (temporarilyLocked) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.primary
+                        ),
                         shape = RoundedCornerShape(10.dp),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                         modifier = Modifier
@@ -408,7 +490,7 @@ fun SignatureSlotCard(
                             .testTag("${testTagPrefix}_draw_button")
                     ) {
                         Icon(
-                            imageVector = Icons.Rounded.Draw,
+                            imageVector = if (temporarilyLocked) Icons.Rounded.Lock else Icons.Rounded.Draw,
                             contentDescription = null,
                             modifier = Modifier.size(18.dp)
                         )
@@ -416,7 +498,7 @@ fun SignatureSlotCard(
                         Text("Gambar")
                     }
 
-                    if (encoded.isNotBlank()) {
+                    if (!temporarilyLocked && encoded.isNotBlank()) {
                         IconButton(
                             onClick = { onSave("") },
                             modifier = Modifier.testTag("${testTagPrefix}_clear_button")
@@ -433,7 +515,7 @@ fun SignatureSlotCard(
         }
     }
 
-    if (showPad) {
+    if (!temporarilyLocked && showPad) {
         SignaturePadDialog(
             title = label,
             initialEncoded = encoded,
@@ -451,15 +533,24 @@ fun SignatureSlotCard(
         )
     }
 
-    pendingGalleryUri?.let { uri ->
-        SignatureBgRemoverDialog(
-            title = "Bersihkan Latar — $label",
-            imageUri = uri,
-            onDismiss = { pendingGalleryUri = null },
-            onSave = { pngEncoded ->
-                pendingGalleryUri = null
-                onSave(pngEncoded)
-            }
+    if (!temporarilyLocked) {
+        pendingGalleryUri?.let { uri ->
+            SignatureBgRemoverDialog(
+                title = "Bersihkan Latar — $label",
+                imageUri = uri,
+                onDismiss = { pendingGalleryUri = null },
+                onSave = { pngEncoded ->
+                    pendingGalleryUri = null
+                    onSave(pngEncoded)
+                }
+            )
+        }
+    }
+
+    disabledFeatureName?.let { feature ->
+        com.example.form.util.SignatureFeatureDisabledDialog(
+            featureName = feature,
+            onDismiss = { disabledFeatureName = null }
         )
     }
 }

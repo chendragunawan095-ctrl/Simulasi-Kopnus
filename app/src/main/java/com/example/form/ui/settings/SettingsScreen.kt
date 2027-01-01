@@ -24,6 +24,7 @@ import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.FileDownload
 import androidx.compose.material.icons.rounded.FileUpload
 import androidx.compose.material.icons.rounded.Info
+import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.ManageAccounts
 import androidx.compose.material.icons.rounded.OpenWith
 import androidx.compose.material.icons.rounded.Save
@@ -126,12 +127,13 @@ fun SettingsScreen(
     // 1. AO
     var aoNama by remember { mutableStateOf(defaults.petugasNama) }
     var aoNik by remember { mutableStateOf(defaults.petugasNik) }
-    var aoSignature by remember { mutableStateOf(defaults.aoSignature) }
+    val sigsDisabled = com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED
+    var aoSignature by remember { mutableStateOf(if (sigsDisabled) "" else defaults.aoSignature) }
     var aoSigSize by remember { mutableStateOf(defaults.aoSigSize) }
     // 2. Admin
     var adminNama by remember { mutableStateOf(defaults.diperiksaOleh) }
     var adminNik by remember { mutableStateOf(defaults.adminNik) }
-    var adminSignature by remember { mutableStateOf(defaults.adminSignature) }
+    var adminSignature by remember { mutableStateOf(if (sigsDisabled) "" else defaults.adminSignature) }
     var adminSigSize by remember { mutableStateOf(defaults.adminSigSize) }
     // 3. CCO (Mutasi)
     var ccoNama by remember { mutableStateOf(defaults.ccoNama) }
@@ -141,7 +143,7 @@ fun SettingsScreen(
     var kacabNik by remember { mutableStateOf(defaults.kacabNik) }
     var kacabJabatan by remember { mutableStateOf(defaults.mengetahuiJabatan.ifBlank { "Kepala Kantor Cabang" }) }
     var kacabNoRek by remember { mutableStateOf(defaults.kacabNoRek) }
-    var kacabSignature by remember { mutableStateOf(defaults.kacabSignature) }
+    var kacabSignature by remember { mutableStateOf(if (sigsDisabled) "" else defaults.kacabSignature) }
     var kacabSigSize by remember { mutableStateOf(defaults.kacabSigSize) }
 
     LaunchedEffect(defaults) {
@@ -149,11 +151,11 @@ fun SettingsScreen(
         namaCabang = defaults.namaCabang
         aoNama = defaults.petugasNama
         aoNik = defaults.petugasNik
-        aoSignature = defaults.aoSignature
+        aoSignature = if (sigsDisabled) "" else defaults.aoSignature
         aoSigSize = defaults.aoSigSize
         adminNama = defaults.diperiksaOleh
         adminNik = defaults.adminNik
-        adminSignature = defaults.adminSignature
+        adminSignature = if (sigsDisabled) "" else defaults.adminSignature
         adminSigSize = defaults.adminSigSize
         ccoNama = defaults.ccoNama
         ccoNik = defaults.ccoNik
@@ -161,7 +163,7 @@ fun SettingsScreen(
         kacabNik = defaults.kacabNik
         kacabJabatan = defaults.mengetahuiJabatan.ifBlank { "Kepala Kantor Cabang" }
         kacabNoRek = defaults.kacabNoRek
-        kacabSignature = defaults.kacabSignature
+        kacabSignature = if (sigsDisabled) "" else defaults.kacabSignature
         kacabSigSize = defaults.kacabSigSize
     }
 
@@ -345,6 +347,14 @@ fun SettingsScreen(
                             onValueChange = { ccoNik = it },
                             mono = true
                         )
+                        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                            SignatureStampToggleRow(
+                                roleLabel = "CCO",
+                                checked = false,
+                                onCheckedChange = {},
+                                testTag = "toggle_stamp_cco_sig"
+                            )
+                        }
                     }
                 }
 
@@ -636,16 +646,36 @@ private fun SignatureStampToggleRow(
     onCheckedChange: (Boolean) -> Unit,
     testTag: String
 ) {
+    val locked = com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED
+    val effectiveChecked = if (locked) false else checked
+    var showDisabledDialog by remember { mutableStateOf(false) }
+
+    val handleInteraction: () -> Unit = {
+        if (locked) {
+            showDisabledDialog = true
+        } else {
+            onCheckedChange(!checked)
+        }
+    }
+
     Surface(
         shape = RoundedCornerShape(12.dp),
-        color = if (checked) PosOrangeContainer.copy(alpha = 0.55f) else KopnusNavyContainer.copy(alpha = 0.45f),
+        color = when {
+            locked -> MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f)
+            effectiveChecked -> PosOrangeContainer.copy(alpha = 0.55f)
+            else -> KopnusNavyContainer.copy(alpha = 0.45f)
+        },
         border = BorderStroke(
             1.dp,
-            if (checked) PosOrange.copy(alpha = 0.45f) else KopnusNavy.copy(alpha = 0.16f)
+            when {
+                locked -> MaterialTheme.colorScheme.outlineVariant
+                effectiveChecked -> PosOrange.copy(alpha = 0.45f)
+                else -> KopnusNavy.copy(alpha = 0.16f)
+            }
         ),
         modifier = Modifier
             .fillMaxWidth()
-            .clickable { onCheckedChange(!checked) }
+            .clickable(onClick = handleInteraction)
     ) {
         Row(
             modifier = Modifier
@@ -655,33 +685,57 @@ private fun SignatureStampToggleRow(
             horizontalArrangement = Arrangement.spacedBy(12.dp)
         ) {
             Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    if (locked) {
+                        Icon(
+                            imageVector = Icons.Rounded.Lock,
+                            contentDescription = null,
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                            modifier = Modifier.size(15.dp)
+                        )
+                    }
+                    Text(
+                        text = "Tempelkan Tanda Tangan $roleLabel",
+                        style = MaterialTheme.typography.bodyMedium,
+                        fontWeight = FontWeight.SemiBold,
+                        color = if (locked) MaterialTheme.colorScheme.onSurfaceVariant else KopnusNavy
+                    )
+                }
                 Text(
-                    text = "Tempelkan Tanda Tangan $roleLabel",
-                    style = MaterialTheme.typography.bodyMedium,
-                    fontWeight = FontWeight.SemiBold,
-                    color = KopnusNavy
-                )
-                Text(
-                    text = if (checked) {
-                        "Tanda tangan, nama, dan NIP akan dicetak pada PDF."
-                    } else {
-                        "Tidak ditempel — hanya nama dan NIP/data lain yang dicetak."
+                    text = when {
+                        locked -> com.example.form.util.SignatureFeaturePolicy.DISABLED_SHORT_NOTE
+                        effectiveChecked -> "Tanda tangan, nama, dan NIP akan dicetak pada PDF."
+                        else -> "Tidak ditempel — hanya nama dan NIP/data lain yang dicetak."
                     },
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant
                 )
             }
             Switch(
-                checked = checked,
-                onCheckedChange = onCheckedChange,
+                checked = effectiveChecked,
+                onCheckedChange = { handleInteraction() },
                 colors = SwitchDefaults.colors(
                     checkedThumbColor = Color.White,
                     checkedTrackColor = PosOrange,
                     uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = KopnusNavy.copy(alpha = 0.35f)
+                    uncheckedTrackColor = if (locked) {
+                        MaterialTheme.colorScheme.outline.copy(alpha = 0.45f)
+                    } else {
+                        KopnusNavy.copy(alpha = 0.35f)
+                    }
                 ),
                 modifier = Modifier.testTag(testTag)
             )
         }
+    }
+
+    if (showDisabledDialog) {
+        com.example.form.util.SignatureFeatureDisabledDialog(
+            featureName = "Tempelkan Tanda Tangan $roleLabel",
+            onDismiss = { showDisabledDialog = false }
+        )
     }
 }

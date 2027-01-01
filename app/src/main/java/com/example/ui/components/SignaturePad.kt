@@ -66,6 +66,47 @@ fun SignaturePadCard(
     onClearSaved: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+        var showDisabled by remember { mutableStateOf(false) }
+        Surface(
+            onClick = { showDisabled = true },
+            shape = RoundedCornerShape(14.dp),
+            color = MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.55f),
+            border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant),
+            modifier = modifier
+                .fillMaxWidth()
+                .height(100.dp)
+                .testTag("signature_canvas_disabled")
+        ) {
+            Box(modifier = Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
+                    modifier = Modifier.padding(16.dp)
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.Lock,
+                        contentDescription = null,
+                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.size(22.dp)
+                    )
+                    Text(
+                        text = com.example.form.util.SignatureFeaturePolicy.DISABLED_SHORT_NOTE,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant
+                    )
+                }
+            }
+        }
+        if (showDisabled) {
+            com.example.form.util.SignatureFeatureDisabledDialog(
+                featureName = "Tanda Tangan AO",
+                onDismiss = { showDisabled = false }
+            )
+        }
+        return
+    }
+
     val savedBitmap = remember(signaturePath, isLocked) {
         if (signaturePath.isNotBlank() && File(signaturePath).exists()) {
             BitmapFactory.decodeFile(signaturePath)

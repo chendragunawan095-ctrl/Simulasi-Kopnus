@@ -45,6 +45,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asSharedFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
@@ -143,6 +144,13 @@ class AppViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), LoanFormulaConfig.DEFAULT)
 
     val aoProfile: StateFlow<AoProfile> = prefsRepo.aoProfileFlow
+        .map { profile ->
+            if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                profile.copy(signaturePath = "", signatureLocked = false)
+            } else {
+                profile
+            }
+        }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5000), AoProfile())
 
     val accountInfo: StateFlow<LocalAccountInfo> = prefsRepo.accountInfoFlow
@@ -203,6 +211,15 @@ class AppViewModel(
     private var initialAccountChecked = false
 
     init {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            viewModelScope.launch {
+                val current = prefsRepo.getAoProfileOnce()
+                withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
+                if (current.signaturePath.isNotBlank() || current.signatureLocked) {
+                    prefsRepo.saveSignature("", locked = false)
+                }
+            }
+        }
         viewModelScope.launch {
             prefsRepo.aoProfileFlow.collect { profile ->
                 if (profile.name.isNotBlank()) {
@@ -690,6 +707,11 @@ class AppViewModel(
     }
 
     fun saveAoSignature(bitmap: Bitmap) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            clearAoSignatureSilently()
+            emitMessage(com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE)
+            return
+        }
         viewModelScope.launch {
             val path = withContext(Dispatchers.IO) { writeAoSignaturePng(bitmap) }
             prefsRepo.saveSignature(path, locked = true)
@@ -702,6 +724,12 @@ class AppViewModel(
      * from the shared SignatureSlotCard into the main AO PNG file and syncs to Pengaturan Cabang.
      */
     fun saveAoSignatureEncoded(encoded: String, onSynced: (String) -> Unit = {}) {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            clearAoSignatureSilently()
+            onSynced("")
+            emitMessage(com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE)
+            return
+        }
         viewModelScope.launch {
             if (encoded.isBlank()) {
                 withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
@@ -774,6 +802,13 @@ class AppViewModel(
                 if (clamped != current.signatureSizeLevel) {
                     prefsRepo.saveAoSignatureSizeLevel(clamped)
                 }
+            }
+            if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+                if (current.signaturePath.isNotBlank() || current.signatureLocked) {
+                    withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
+                    prefsRepo.saveSignature("", locked = false)
+                }
+                return@launch
             }
             if (encodedSignature == previousFormSignature) return@launch
             if (encodedSignature.isBlank()) {
@@ -853,7 +888,18 @@ class AppViewModel(
         }
     }
 
+    private fun clearAoSignatureSilently() {
+        viewModelScope.launch {
+            withContext(Dispatchers.IO) { deleteAoSignatureFiles() }
+            prefsRepo.saveSignature("", locked = false)
+        }
+    }
+
     fun unlockAoSignature() {
+        if (com.example.form.util.SignatureFeaturePolicy.SIGNATURES_TEMPORARILY_DISABLED) {
+            emitMessage(com.example.form.util.SignatureFeaturePolicy.DISABLED_MESSAGE)
+            return
+        }
         viewModelScope.launch {
             prefsRepo.setSignatureLocked(false)
             emitMessage("Tanda tangan dibuka untuk diubah.")

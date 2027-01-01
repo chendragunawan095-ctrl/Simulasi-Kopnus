@@ -51,16 +51,16 @@ import com.example.cam.data.model.StampPreferences
 import com.example.cam.data.model.StampStyle
 import com.example.cam.data.model.VisitInfo
 import com.example.cam.engine.SecurityLevel
-import com.example.cam.ui.theme.CorporateNavy
-import com.example.cam.ui.theme.GlassBorder
-import com.example.cam.ui.theme.GlassDark
-import com.example.cam.ui.theme.GlassDarkStrong
+import com.example.cam.ui.theme.StampCorporateNavy as CorporateNavy
+import com.example.cam.ui.theme.StampGlassBorder as GlassBorder
+import com.example.cam.ui.theme.StampGlassDark as GlassDark
+import com.example.cam.ui.theme.StampGlassDarkStrong as GlassDarkStrong
 import com.example.cam.ui.theme.GpsAmber
 import com.example.cam.ui.theme.GpsCoral
 import com.example.cam.ui.theme.GpsEmerald
 import com.example.cam.ui.theme.JetBrainsMonoFamily
-import com.example.cam.ui.theme.PosOrange
-import com.example.cam.ui.theme.PosOrangeSoft
+import com.example.cam.ui.theme.StampPosOrange as PosOrange
+import com.example.cam.ui.theme.StampPosOrangeSoft as PosOrangeSoft
 import com.example.cam.ui.theme.PureIvory
 import com.example.cam.ui.theme.SoftFrost
 import com.example.cam.ui.theme.SpaceGroteskFamily

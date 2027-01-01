@@ -40,13 +40,13 @@ import com.example.cam.data.model.GpsData
 import com.example.cam.data.model.IndonesianTimeFormatter
 import com.example.cam.data.model.VisitInfo
 import com.example.cam.engine.SecurityLevel
-import com.example.cam.ui.theme.CorporateNavy
+import com.example.cam.ui.theme.StampCorporateNavy as CorporateNavy
 import com.example.cam.ui.theme.GpsAmber
 import com.example.cam.ui.theme.GpsCoral
 import com.example.cam.ui.theme.GpsEmerald
 import com.example.cam.ui.theme.JetBrainsMonoFamily
-import com.example.cam.ui.theme.PosOrange
-import com.example.cam.ui.theme.PosOrangeSoft
+import com.example.cam.ui.theme.StampPosOrange as PosOrange
+import com.example.cam.ui.theme.StampPosOrangeSoft as PosOrangeSoft
 import com.example.cam.ui.theme.PureIvory
 import com.example.cam.ui.theme.SoftFrost
 import com.example.cam.ui.theme.SpaceGroteskFamily

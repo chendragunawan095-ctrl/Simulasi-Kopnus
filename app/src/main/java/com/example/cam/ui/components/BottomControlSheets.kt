@@ -74,6 +74,8 @@ import com.example.cam.ui.theme.PosOrange
 import com.example.cam.ui.theme.PosOrangeSoft
 import com.example.cam.ui.theme.PureIvory
 import com.example.cam.ui.theme.SlateMuted
+import com.example.cam.ui.theme.StampCorporateNavy
+import com.example.cam.ui.theme.StampPosOrange
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -377,19 +379,19 @@ private fun BeautyTempSliderRow(
 }
 
 internal fun stampStyleSwatch(style: StampStyle): Pair<Color, Color> = when (style) {
-    StampStyle.FROST_STAMP -> PosOrange to Color(0xFFDCD8D3)
-    StampStyle.SLIM_RIBBON -> PosOrange to Color(0xFF232830)
-    StampStyle.TACTICAL_HUD -> PosOrange to Color(0xFF0B1A2D)
-    StampStyle.CORP_FRAME -> PosOrange to Color(0xFF0D2D57)
-    StampStyle.MAP_MODERN -> PosOrange to Color(0xFF172E4E)
-    StampStyle.POS_OFFICIAL -> PosOrange to PureIvory
-    StampStyle.GLASS -> PosOrange to CorporateNavy
-    StampStyle.COMPLETE_PRO -> PosOrange to Color(0xFF102E59)
+    StampStyle.FROST_STAMP -> StampPosOrange to Color(0xFFDCD8D3)
+    StampStyle.SLIM_RIBBON -> StampPosOrange to Color(0xFF232830)
+    StampStyle.TACTICAL_HUD -> StampPosOrange to Color(0xFF0B1A2D)
+    StampStyle.CORP_FRAME -> StampPosOrange to Color(0xFF0D2D57)
+    StampStyle.MAP_MODERN -> StampPosOrange to Color(0xFF172E4E)
+    StampStyle.POS_OFFICIAL -> StampPosOrange to PureIvory
+    StampStyle.GLASS -> StampPosOrange to StampCorporateNavy
+    StampStyle.COMPLETE_PRO -> StampPosOrange to Color(0xFF102E59)
     StampStyle.MINIMAL -> Color(0xFFFF8847) to Color(0xFF06152B)
-    StampStyle.BANNER -> PosOrange to Color(0xFF0B2244)
-    StampStyle.GAUL_VIBE -> Color(0xFFFF934F) to PosOrange
-    StampStyle.POLAROID -> Color(0xFFFFF7EF) to PosOrange
-    StampStyle.BADGE_SEAL -> PosOrange to Color(0xFF0B2244)
+    StampStyle.BANNER -> StampPosOrange to Color(0xFF0B2244)
+    StampStyle.GAUL_VIBE -> Color(0xFFFF934F) to StampPosOrange
+    StampStyle.POLAROID -> Color(0xFFFFF7EF) to StampPosOrange
+    StampStyle.BADGE_SEAL -> StampPosOrange to Color(0xFF0B2244)
 }
 
 @OptIn(ExperimentalMaterial3Api::class, ExperimentalLayoutApi::class)

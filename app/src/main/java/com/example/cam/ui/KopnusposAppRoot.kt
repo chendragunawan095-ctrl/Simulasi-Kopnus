@@ -215,12 +215,13 @@ fun KopnusposAppRoot(
             },
             bottomBar = {
                 if (!useRail) {
+                    val navAccentLine = PosOrange.copy(alpha = 0.55f)
                     NavigationBar(
                         containerColor = CorporateNavy,
                         windowInsets = WindowInsets.navigationBars,
                         modifier = Modifier.drawBehind {
                             drawLine(
-                                color = PosOrange.copy(alpha = 0.55f),
+                                color = navAccentLine,
                                 start = Offset(0f, 0f),
                                 end = Offset(size.width, 0f),
                                 strokeWidth = 2.dp.toPx(),
@@ -259,6 +260,7 @@ fun KopnusposAppRoot(
                     .padding(innerPadding),
             ) {
                 if (useRail) {
+                    val railAccentLine = PosOrange.copy(alpha = 0.55f)
                     NavigationRail(
                         containerColor = CorporateNavy,
                         modifier = Modifier
@@ -266,7 +268,7 @@ fun KopnusposAppRoot(
                             .windowInsetsPadding(WindowInsets.navigationBars)
                             .drawBehind {
                                 drawLine(
-                                    color = PosOrange.copy(alpha = 0.55f),
+                                    color = railAccentLine,
                                     start = Offset(size.width, 0f),
                                     end = Offset(size.width, size.height),
                                     strokeWidth = 2.dp.toPx(),

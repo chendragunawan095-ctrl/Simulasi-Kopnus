@@ -23,6 +23,7 @@ import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
 import androidx.compose.material.icons.rounded.AutoAwesome
+import androidx.compose.material.icons.rounded.CheckCircle
 import androidx.compose.material.icons.rounded.Key
 import androidx.compose.material.icons.rounded.Lock
 import androidx.compose.material.icons.rounded.Person
@@ -83,13 +84,12 @@ fun AuthGateScreen(
     onRecover: (String, String, String) -> Unit,
     onSaveRecoveryCard: (String, String) -> Unit,
     onDismissRecoveryCard: () -> Unit,
+    @Suppress("UNUSED_PARAMETER")
     onContinueWithoutAccount: () -> Unit,
     onExitApp: () -> Unit,
     onClearError: () -> Unit
 ) {
-    var mode by remember(accountInfo.hasAccount) {
-        mutableStateOf(if (accountInfo.hasAccount) AuthMode.LOGIN else AuthMode.REGISTER)
-    }
+    var mode by remember { mutableStateOf(AuthMode.LOGIN) }
     var username by remember(accountInfo.username) { mutableStateOf(accountInfo.username) }
     var password by remember { mutableStateOf("") }
     var confirmPassword by remember { mutableStateOf("") }
@@ -159,6 +159,31 @@ fun AuthGateScreen(
                         )
 
                         if (recoveryCode != null) {
+                            Surface(
+                                color = Color(0xFF16A34A).copy(alpha = if (palette.isDark) 0.22f else 0.12f),
+                                border = BorderStroke(1.dp, Color(0xFF16A34A).copy(alpha = 0.45f)),
+                                shape = RoundedCornerShape(14.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp),
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Rounded.CheckCircle,
+                                        contentDescription = null,
+                                        tint = Color(0xFF22C55E),
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                    Text(
+                                        text = "Kunci pemulihan & akun sudah tersimpan.",
+                                        style = MaterialTheme.typography.labelLarge,
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = if (palette.isDark) Color(0xFF86EFAC) else Color(0xFF166534)
+                                    )
+                                }
+                            }
                             Text(
                                 text = "Kartu Pemulihan Akun",
                                 style = MaterialTheme.typography.headlineSmall,
@@ -166,7 +191,7 @@ fun AuthGateScreen(
                                 color = MaterialTheme.colorScheme.primary
                             )
                             Text(
-                                text = "Simpan kode pemulihan ini di tempat aman. Kode hanya ditampilkan sekali untuk mengatur ulang password.",
+                                text = "Simpan kode pemulihan ini di tempat aman. Kode hanya ditampilkan sekali untuk mengatur ulang password jika lupa.",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant
                             )
@@ -205,14 +230,21 @@ fun AuthGateScreen(
                                 Text("Simpan Foto Kartu ke Galeri", fontWeight = FontWeight.Bold)
                             }
                             OutlinedButton(
-                                onClick = onDismissRecoveryCard,
+                                onClick = {
+                                    if (recoveryUser.isNotBlank()) username = recoveryUser
+                                    password = ""
+                                    confirmPassword = ""
+                                    mode = AuthMode.LOGIN
+                                    onClearError()
+                                    onDismissRecoveryCard()
+                                },
                                 shape = RoundedCornerShape(999.dp),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .height(48.dp)
                                     .testTag("finish_recovery_button")
                             ) {
-                                Text("Lanjut ke Aplikasi", fontWeight = FontWeight.SemiBold)
+                                Text("Kembali ke Halaman Login", fontWeight = FontWeight.SemiBold)
                             }
                         } else {
                             Row(
@@ -430,29 +462,40 @@ fun AuthGateScreen(
                                 }
                             }
 
-                            if (mode != AuthMode.LOGIN && accountInfo.hasAccount) {
+                            if (mode == AuthMode.LOGIN && !accountInfo.hasAccount) {
+                                TextButton(
+                                    onClick = {
+                                        mode = AuthMode.REGISTER
+                                        password = ""
+                                        confirmPassword = ""
+                                        onClearError()
+                                    },
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .testTag("auth_go_register_button")
+                                ) {
+                                    Text(
+                                        text = "Belum punya akun? Klik di sini untuk daftar",
+                                        fontWeight = FontWeight.SemiBold,
+                                        color = MaterialTheme.colorScheme.primary,
+                                        textAlign = TextAlign.Center
+                                    )
+                                }
+                            }
+
+                            if (mode != AuthMode.LOGIN) {
                                 TextButton(
                                     onClick = {
                                         mode = AuthMode.LOGIN
                                         password = ""
+                                        confirmPassword = ""
                                         onClearError()
                                     },
                                     modifier = Modifier
                                         .align(Alignment.CenterHorizontally)
                                         .testTag("auth_back_login_button")
                                 ) {
-                                    Text("Kembali ke Login", fontWeight = FontWeight.SemiBold)
-                                }
-                            }
-
-                            if (!accountInfo.hasAccount) {
-                                TextButton(
-                                    onClick = onContinueWithoutAccount,
-                                    modifier = Modifier
-                                        .align(Alignment.CenterHorizontally)
-                                        .testTag("auth_skip_register_button")
-                                ) {
-                                    Text("Lanjut Tanpa Password")
+                                    Text("Kembali ke Halaman Login", fontWeight = FontWeight.SemiBold)
                                 }
                             }
 

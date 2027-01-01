@@ -860,7 +860,7 @@ private fun KopnusposApp(
     }
 
     if (uiState.activeTab == AppTab.SETTINGS && settingsSection == SettingsSection.CAM) {
-        KopnusposCamTheme(darkTheme = true) {
+        KopnusposCamTheme {
             if (camUiState.showBeautySheet) {
                 BeautyBottomSheet(
                     beauty = camUiState.beauty,

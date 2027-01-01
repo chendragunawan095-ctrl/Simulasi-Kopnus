@@ -81,7 +81,7 @@ data class MainUiState(
     val showResetConfirm: Boolean = false,
     val showLogoutConfirm: Boolean = false,
     val showExitConfirm: Boolean = false,
-    val isUnlocked: Boolean = true,
+    val isUnlocked: Boolean = false,
     val authRecoveryCode: String? = null,
     val authRecoveryUser: String = "",
     val authError: String = "",
@@ -1109,13 +1109,10 @@ class AppViewModel(
     }
 
     fun dismissRecoveryCard() {
-        val registeredUser = _uiState.value.authRecoveryUser.trim()
         _uiState.update {
-            it.copy(authRecoveryCode = null, authRecoveryUser = "", isUnlocked = true)
+            it.copy(authRecoveryCode = null, authRecoveryUser = "", isUnlocked = false, authError = "")
         }
-        if (registeredUser.isNotBlank()) {
-            _authTransitionEvent.tryEmit(AuthTransitionEvent.LoginSuccess(registeredUser))
-        }
+        emitMessage("Akun tersimpan. Silakan login menggunakan username yang didaftarkan.")
     }
 
     fun clearAuthError() {

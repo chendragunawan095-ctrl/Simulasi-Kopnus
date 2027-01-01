@@ -1,5 +1,8 @@
 package com.example.scan.ui
 
+import android.app.Activity
+import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.database.ContentObserver
 import android.os.Build
@@ -7,8 +10,12 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.MediaStore
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.IntentSenderRequest
 import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
+import com.google.mlkit.vision.documentscanner.GmsDocumentScannerOptions
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanning
+import com.google.mlkit.vision.documentscanner.GmsDocumentScanningResult
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -183,6 +190,67 @@ private fun KopnusScanRoot(
         )
     }
 
+    val mlKitScannerOptions = remember {
+        GmsDocumentScannerOptions.Builder()
+            .setGalleryImportAllowed(true)
+            .setPageLimit(30)
+            .setResultFormats(GmsDocumentScannerOptions.RESULT_FORMAT_JPEG)
+            .setScannerMode(GmsDocumentScannerOptions.SCANNER_MODE_FULL)
+            .build()
+    }
+
+    val mlKitScannerLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartIntentSenderForResult(),
+    ) { activityResult ->
+        if (activityResult.resultCode == Activity.RESULT_OK) {
+            val scanResult = GmsDocumentScanningResult.fromActivityResultIntent(activityResult.data)
+            val pageUris = scanResult?.pages?.mapNotNull { it.imageUri }.orEmpty()
+            if (pageUris.isNotEmpty()) {
+                val activeEditDoc = vm.editingDocument.value
+                vm.importScannedDocumentUris(pageUris) {
+                    if (activeEditDoc != null) {
+                        if (navController.currentDestination?.route?.startsWith("scan_edit_pdf/") != true) {
+                            navController.navigate(ScanRoutes.editPdf(activeEditDoc.id)) {
+                                popUpTo(ScanRoutes.viewer(activeEditDoc.id))
+                            }
+                        }
+                    } else if (navController.currentDestination?.route != ScanRoutes.ENHANCE) {
+                        navController.navigate(ScanRoutes.ENHANCE) {
+                            popUpTo(ScanRoutes.HOME)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+    fun launchDocumentScanner() {
+        val activity = context.findActivity()
+        if (activity == null) {
+            navController.navigate(ScanRoutes.CAMERA)
+            return
+        }
+        runCatching {
+            val scanner = GmsDocumentScanning.getClient(mlKitScannerOptions)
+            scanner.getStartScanIntent(activity)
+                .addOnSuccessListener { intentSender ->
+                    runCatching {
+                        mlKitScannerLauncher.launch(IntentSenderRequest.Builder(intentSender).build())
+                    }.onFailure {
+                        vm.showMessage("Pemindai Google tidak tersedia, membuka kamera Kopnus…")
+                        navController.navigate(ScanRoutes.CAMERA)
+                    }
+                }
+                .addOnFailureListener {
+                    vm.showMessage("Pemindai Google tidak tersedia, membuka kamera Kopnus…")
+                    navController.navigate(ScanRoutes.CAMERA)
+                }
+        }.onFailure {
+            vm.showMessage("Pemindai Google tidak tersedia, membuka kamera Kopnus…")
+            navController.navigate(ScanRoutes.CAMERA)
+        }
+    }
+
     fun shareDocument(doc: ScannedDocument) {
         val intent = vm.repository.buildShareIntent(doc)
         if (intent != null) {
@@ -255,7 +323,7 @@ private fun KopnusScanRoot(
                     onShareMultiple = ::shareMultipleDocuments,
                     onStartScan = {
                         vm.startFreshDraft()
-                        navController.navigate(ScanRoutes.CAMERA)
+                        launchDocumentScanner()
                     },
                     onOpenIdCardMerge = {
                         navController.navigate(ScanRoutes.ID_CARD_MERGE)
@@ -265,7 +333,7 @@ private fun KopnusScanRoot(
                             navController.navigate(ScanRoutes.viewer(item.matchingDocId))
                         } else {
                             vm.startFreshDraft(initialDocType = item.docType)
-                            navController.navigate(ScanRoutes.CAMERA)
+                            launchDocumentScanner()
                         }
                     },
                     onImportGallery = {
@@ -341,7 +409,7 @@ private fun KopnusScanRoot(
                             navController.popBackStack(ScanRoutes.HOME, inclusive = false)
                         }
                     },
-                    onAddFromCamera = { navController.navigate(ScanRoutes.CAMERA) },
+                    onAddFromCamera = { launchDocumentScanner() },
                     onAddFromGallery = { launchGalleryPicker() },
                     onFilterChange = vm::setFilter,
                     onAdjustmentsChange = vm::setAdjustments,
@@ -410,7 +478,7 @@ private fun KopnusScanRoot(
                     onMovePage = vm::moveDraftPage,
                     onRotatePage = vm::rotateDraftPageAt,
                     onDeletePage = vm::removePage,
-                    onAddFromCamera = { navController.navigate(ScanRoutes.CAMERA) },
+                    onAddFromCamera = { launchDocumentScanner() },
                     onAddFromGallery = { launchGalleryPicker() },
                     onSaveChanges = {
                         vm.saveEditedPdf {
@@ -494,4 +562,10 @@ private fun KopnusScanRoot(
             }
         }
     }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }

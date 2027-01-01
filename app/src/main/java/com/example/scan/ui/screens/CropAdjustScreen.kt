@@ -4,6 +4,7 @@ import android.graphics.Bitmap
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.gestures.detectDragGestures
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -16,11 +17,13 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.navigationBars
+import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBars
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
@@ -44,9 +47,12 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Rect
@@ -60,9 +66,10 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -102,6 +109,7 @@ fun CropAdjustScreen(
 ) {
     BackHandler(onBack = onBack)
 
+    val haptic = LocalHapticFeedback.current
     var baseBitmap by remember(page?.originalPath) { mutableStateOf<Bitmap?>(null) }
     val rotationDeg = ((page?.rotationDegrees ?: 0) % 360 + 360) % 360
 
@@ -116,18 +124,23 @@ fun CropAdjustScreen(
     }
     // 0..3 = corner handles (TL, TR, BR, BL), 4..7 = edge midpoint handles (Top, Right, Bottom, Left)
     var activeHandle by remember { mutableIntStateOf(-1) }
+    var grabOffset by remember { mutableStateOf(Offset.Zero) }
+
+    val currentWorkingQuad by rememberUpdatedState(workingQuad)
+    val currentRotationDeg by rememberUpdatedState(rotationDeg)
+    val currentOnQuadChange by rememberUpdatedState(onQuadChange)
 
     LaunchedEffect(page?.originalPath) {
         val path = page?.originalPath ?: return@LaunchedEffect
         val loaded = withContext(Dispatchers.IO) {
-            DocumentEnhancer.loadOrientedBitmap(File(path), maxLongEdge = 1800)
+            DocumentEnhancer.loadOrientedBitmap(File(path), maxLongEdge = 1600)
         }
         baseBitmap = loaded
     }
 
     DisposableEffect(Unit) {
         onDispose {
-            baseBitmap?.recycle()
+            // Release references without synchronous recycle() to avoid draw-frame crashes.
             baseBitmap = null
         }
     }
@@ -135,7 +148,7 @@ fun CropAdjustScreen(
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xFF061121)),
+            .background(BrandHeroTop),
     ) {
         // Corporate Kopnuspos Navy Header
         Column(
@@ -218,7 +231,10 @@ fun CropAdjustScreen(
             }
         }
 
-        // Interactive Crop Canvas with 8 handles + 2.6x Loupe Magnifier
+        // Layered Interactive Crop Viewport:
+        // 1) Static Photo Canvas (drawn once, never invalidated while dragging)
+        // 2) Lightweight Overlay Canvas (handles, dim mask, grid - zero full-photo redraw)
+        // 3) Hardware-clipped Sub-region Loupe (blits only tiny pixels around the corner)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
@@ -239,238 +255,318 @@ fun CropAdjustScreen(
                 val offsetX = (boxW - drawW) * 0.5f
                 val offsetY = (boxH - drawH) * 0.5f
                 val imageBitmap = remember(bmp) { bmp.asImageBitmap() }
-                val cornerTouchRadius = with(density) { 48.dp.toPx() }
-                val edgeTouchRadius = with(density) { 38.dp.toPx() }
+                val cornerTouchRadius = with(density) { 54.dp.toPx() }
+                val edgeTouchRadius = with(density) { 42.dp.toPx() }
 
                 val displayedQuad = quadToDisplay(workingQuad, rotationDeg)
 
-                Canvas(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .testTag("crop_canvas")
-                        .pointerInput(drawW, drawH, offsetX, offsetY, rotationDeg) {
-                            detectDragGestures(
-                                onDragStart = { start ->
-                                    val dq = quadToDisplay(workingQuad, rotationDeg)
-                                    val corners = dq.asList().map {
-                                        Offset(offsetX + it.x * drawW, offsetY + it.y * drawH)
-                                    }
-                                    var best = -1
-                                    var bestDist = cornerTouchRadius
-                                    corners.forEachIndexed { idx, p ->
-                                        val d = hypot(start.x - p.x, start.y - p.y)
-                                        if (d < bestDist) {
-                                            bestDist = d
-                                            best = idx
+                // Reusable paths & path effect to avoid GC churn during 60fps+ dragging.
+                val reusableQuadPath = remember { Path() }
+                val reusableOutsidePath = remember { Path() }
+                val gridDashEffect = remember { PathEffect.dashPathEffect(floatArrayOf(10f, 10f)) }
+                val themeAccent = OrangeVibrant
+                val themeHeroTop = BrandHeroTop
+
+                Box(modifier = Modifier.fillMaxSize()) {
+                    // Layer 1: Static document photo (not invalidated when handles move)
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawImage(
+                            image = imageBitmap,
+                            dstOffset = IntOffset(offsetX.roundToInt(), offsetY.roundToInt()),
+                            dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
+                        )
+                    }
+
+                    // Layer 2: Interactive overlay + relative-offset drag gestures
+                    Canvas(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .testTag("crop_canvas")
+                            .pointerInput(drawW, drawH, offsetX, offsetY) {
+                                detectDragGestures(
+                                    onDragStart = { start ->
+                                        val dq = quadToDisplay(currentWorkingQuad, currentRotationDeg)
+                                        val corners = dq.asList().map {
+                                            Offset(offsetX + it.x * drawW, offsetY + it.y * drawH)
                                         }
-                                    }
-                                    // If no corner grabbed, check the 4 edge midpoint pills
-                                    if (best == -1) {
-                                        val mids = listOf(
-                                            mid(corners[0], corners[1]),
-                                            mid(corners[1], corners[2]),
-                                            mid(corners[2], corners[3]),
-                                            mid(corners[3], corners[0]),
-                                        )
-                                        var bestEdgeDist = edgeTouchRadius
-                                        mids.forEachIndexed { idx, p ->
+                                        var best = -1
+                                        var bestDist = cornerTouchRadius
+                                        corners.forEachIndexed { idx, p ->
                                             val d = hypot(start.x - p.x, start.y - p.y)
-                                            if (d < bestEdgeDist) {
-                                                bestEdgeDist = d
-                                                best = 4 + idx
+                                            if (d < bestDist) {
+                                                bestDist = d
+                                                best = idx
                                             }
                                         }
-                                    }
-                                    activeHandle = best
-                                },
-                                onDragEnd = {
-                                    if (activeHandle >= 0) {
-                                        onQuadChange(workingQuad)
-                                    }
-                                    activeHandle = -1
-                                },
-                                onDragCancel = {
-                                    activeHandle = -1
-                                },
-                                onDrag = { change, dragAmount ->
-                                    if (activeHandle < 0) return@detectDragGestures
-                                    change.consume()
-                                    val dq = quadToDisplay(workingQuad, rotationDeg)
-                                    val updatedDisplay: DocumentQuad = when (activeHandle) {
-                                        in 0..3 -> {
-                                            val pos = change.position
-                                            val nx = ((pos.x - offsetX) / drawW).coerceIn(0.01f, 0.99f)
-                                            val ny = ((pos.y - offsetY) / drawH).coerceIn(0.01f, 0.99f)
-                                            val np = NormPoint(nx, ny)
-                                            when (activeHandle) {
-                                                0 -> dq.copy(topLeft = np)
-                                                1 -> dq.copy(topRight = np)
-                                                2 -> dq.copy(bottomRight = np)
-                                                else -> dq.copy(bottomLeft = np)
+                                        if (best in 0..3) {
+                                            // Keep finger-to-handle delta so the dot never jumps on grab.
+                                            grabOffset = corners[best] - start
+                                        } else {
+                                            val mids = listOf(
+                                                mid(corners[0], corners[1]),
+                                                mid(corners[1], corners[2]),
+                                                mid(corners[2], corners[3]),
+                                                mid(corners[3], corners[0]),
+                                            )
+                                            var bestEdgeDist = edgeTouchRadius
+                                            mids.forEachIndexed { idx, p ->
+                                                val d = hypot(start.x - p.x, start.y - p.y)
+                                                if (d < bestEdgeDist) {
+                                                    bestEdgeDist = d
+                                                    best = 4 + idx
+                                                }
+                                            }
+                                            grabOffset = Offset.Zero
+                                        }
+                                        activeHandle = best
+                                        if (best >= 0) {
+                                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        }
+                                    },
+                                    onDragEnd = {
+                                        if (activeHandle >= 0) {
+                                            currentOnQuadChange(currentWorkingQuad)
+                                        }
+                                        activeHandle = -1
+                                        grabOffset = Offset.Zero
+                                    },
+                                    onDragCancel = {
+                                        activeHandle = -1
+                                        grabOffset = Offset.Zero
+                                    },
+                                    onDrag = { change, dragAmount ->
+                                        val handle = activeHandle
+                                        if (handle < 0) return@detectDragGestures
+                                        change.consume()
+
+                                        val rot = currentRotationDeg
+                                        val dq = quadToDisplay(currentWorkingQuad, rot)
+
+                                        val updatedDisplay: DocumentQuad = when (handle) {
+                                            in 0..3 -> {
+                                                val adjusted = change.position + grabOffset
+                                                val nx = ((adjusted.x - offsetX) / drawW).coerceIn(0f, 1f)
+                                                val ny = ((adjusted.y - offsetY) / drawH).coerceIn(0f, 1f)
+                                                resolveSmoothCornerUpdate(dq, handle, NormPoint(nx, ny))
+                                            }
+                                            else -> {
+                                                val dx = dragAmount.x / drawW
+                                                val dy = dragAmount.y / drawH
+                                                resolveSmoothEdgeShift(dq, handle - 4, dx, dy)
                                             }
                                         }
-                                        else -> {
-                                            val dx = dragAmount.x / drawW
-                                            val dy = dragAmount.y / drawH
-                                            fun shift(p: NormPoint) = NormPoint(p.x + dx, p.y + dy).clamped()
-                                            when (activeHandle) {
-                                                4 -> dq.copy(topLeft = shift(dq.topLeft), topRight = shift(dq.topRight))
-                                                5 -> dq.copy(topRight = shift(dq.topRight), bottomRight = shift(dq.bottomRight))
-                                                6 -> dq.copy(bottomRight = shift(dq.bottomRight), bottomLeft = shift(dq.bottomLeft))
-                                                else -> dq.copy(bottomLeft = shift(dq.bottomLeft), topLeft = shift(dq.topLeft))
-                                            }
-                                        }
-                                    }
-                                    if (isManualQuadValid(updatedDisplay)) {
-                                        workingQuad = quadFromDisplay(updatedDisplay, rotationDeg)
-                                    }
-                                },
-                            )
-                        },
-                ) {
-                    // Draw oriented document photo
-                    drawImage(
-                        image = imageBitmap,
-                        dstOffset = IntOffset(offsetX.roundToInt(), offsetY.roundToInt()),
-                        dstSize = IntSize(drawW.roundToInt(), drawH.roundToInt()),
-                    )
 
-                    val tl = Offset(offsetX + displayedQuad.topLeft.x * drawW, offsetY + displayedQuad.topLeft.y * drawH)
-                    val tr = Offset(offsetX + displayedQuad.topRight.x * drawW, offsetY + displayedQuad.topRight.y * drawH)
-                    val br = Offset(offsetX + displayedQuad.bottomRight.x * drawW, offsetY + displayedQuad.bottomRight.y * drawH)
-                    val bl = Offset(offsetX + displayedQuad.bottomLeft.x * drawW, offsetY + displayedQuad.bottomLeft.y * drawH)
-
-                    val quadPath = Path().apply {
-                        moveTo(tl.x, tl.y)
-                        lineTo(tr.x, tr.y)
-                        lineTo(br.x, br.y)
-                        lineTo(bl.x, bl.y)
-                        close()
-                    }
-
-                    // Dim outside region
-                    val outsidePath = Path().apply {
-                        addRect(Rect(offsetX, offsetY, offsetX + drawW, offsetY + drawH))
-                        addPath(quadPath)
-                        fillType = PathFillType.EvenOdd
-                    }
-                    drawPath(outsidePath, Color.Black.copy(alpha = 0.58f))
-
-                    // Subtle rule-of-thirds perspective guide grid
-                    val dash = PathEffect.dashPathEffect(floatArrayOf(10f, 10f))
-                    val gridColor = Color.White.copy(alpha = 0.30f)
-                    for (frac in listOf(1f / 3f, 2f / 3f)) {
-                        drawLine(
-                            gridColor,
-                            Offset(tl.x + (tr.x - tl.x) * frac, tl.y + (tr.y - tl.y) * frac),
-                            Offset(bl.x + (br.x - bl.x) * frac, bl.y + (br.y - bl.y) * frac),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash,
-                        )
-                        drawLine(
-                            gridColor,
-                            Offset(tl.x + (bl.x - tl.x) * frac, tl.y + (bl.y - tl.y) * frac),
-                            Offset(tr.x + (br.x - tr.x) * frac, tr.y + (br.y - tr.y) * frac),
-                            strokeWidth = 1.dp.toPx(),
-                            pathEffect = dash,
-                        )
-                    }
-
-                    // Quad border
-                    drawPath(
-                        quadPath,
-                        color = OrangeVibrant,
-                        style = Stroke(width = 2.8.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
-                    )
-
-                    // Edge midpoint pill handles (slide entire side cleanly)
-                    val edgeMids = listOf(mid(tl, tr), mid(tr, br), mid(br, bl), mid(bl, tl))
-                    edgeMids.forEachIndexed { idx, mp ->
-                        val isActive = activeHandle == (4 + idx)
-                        val isHorizontal = idx == 0 || idx == 2
-                        val pw = (if (isHorizontal) 26.dp else 9.dp).toPx()
-                        val ph = (if (isHorizontal) 9.dp else 26.dp).toPx()
-                        drawRoundRect(
-                            color = if (isActive) OrangeVibrant else Color.White,
-                            topLeft = Offset(mp.x - pw * 0.5f, mp.y - ph * 0.5f),
-                            size = Size(pw, ph),
-                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                        )
-                        drawRoundRect(
-                            color = if (isActive) Color.White else BrandHeroTop.copy(alpha = 0.7f),
-                            topLeft = Offset(mp.x - pw * 0.5f, mp.y - ph * 0.5f),
-                            size = Size(pw, ph),
-                            cornerRadius = CornerRadius(6.dp.toPx(), 6.dp.toPx()),
-                            style = Stroke(width = 1.5.dp.toPx()),
-                        )
-                    }
-
-                    // 4 Corner handles (high-contrast white + Kopnuspos orange)
-                    val handleR = 13.dp.toPx()
-                    listOf(tl, tr, br, bl).forEachIndexed { idx, pt ->
-                        val isActive = idx == activeHandle
-                        val r = if (isActive) handleR * 1.25f else handleR
-                        drawCircle(Color.Black.copy(alpha = 0.42f), radius = r + 3.dp.toPx(), center = pt)
-                        drawCircle(Color.White, radius = r, center = pt)
-                        drawCircle(if (isActive) BrandHeroTop else OrangeVibrant, radius = r * 0.55f, center = pt)
-                    }
-
-                    // High-precision 2.6x Magnifier Loupe when dragging any corner
-                    if (activeHandle in 0..3) {
-                        val ptNorm = displayedQuad.asList()[activeHandle]
-                        val ptScreen = Offset(offsetX + ptNorm.x * drawW, offsetY + ptNorm.y * drawH)
-                        val loupeRadius = 50.dp.toPx()
-                        val loupeCenter = Offset(
-                            x = ptScreen.x.coerceIn(loupeRadius + 8f, size.width - loupeRadius - 8f),
-                            y = if (ptScreen.y > loupeRadius * 2.5f) {
-                                ptScreen.y - loupeRadius * 1.9f
-                            } else {
-                                ptScreen.y + loupeRadius * 1.9f
+                                        workingQuad = quadFromDisplay(updatedDisplay, rot)
+                                    },
+                                )
                             },
-                        )
-                        val loupePath = Path().apply {
-                            addOval(
-                                Rect(
-                                    loupeCenter.x - loupeRadius,
-                                    loupeCenter.y - loupeRadius,
-                                    loupeCenter.x + loupeRadius,
-                                    loupeCenter.y + loupeRadius,
-                                ),
-                            )
-                        }
-                        val zoom = 2.6f
-                        val dstW = drawW * zoom
-                        val dstH = drawH * zoom
-                        val dstLeft = loupeCenter.x - ptNorm.x * dstW
-                        val dstTop = loupeCenter.y - ptNorm.y * dstH
+                    ) {
+                        val tl = Offset(offsetX + displayedQuad.topLeft.x * drawW, offsetY + displayedQuad.topLeft.y * drawH)
+                        val tr = Offset(offsetX + displayedQuad.topRight.x * drawW, offsetY + displayedQuad.topRight.y * drawH)
+                        val br = Offset(offsetX + displayedQuad.bottomRight.x * drawW, offsetY + displayedQuad.bottomRight.y * drawH)
+                        val bl = Offset(offsetX + displayedQuad.bottomLeft.x * drawW, offsetY + displayedQuad.bottomLeft.y * drawH)
 
-                        drawCircle(Color.Black.copy(alpha = 0.55f), radius = loupeRadius + 4.dp.toPx(), center = loupeCenter)
-                        clipPath(loupePath) {
-                            drawImage(
-                                image = imageBitmap,
-                                dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
-                                dstSize = IntSize(dstW.roundToInt(), dstH.roundToInt()),
-                            )
-                            val cross = 14.dp.toPx()
+                        reusableQuadPath.reset()
+                        reusableQuadPath.moveTo(tl.x, tl.y)
+                        reusableQuadPath.lineTo(tr.x, tr.y)
+                        reusableQuadPath.lineTo(br.x, br.y)
+                        reusableQuadPath.lineTo(bl.x, bl.y)
+                        reusableQuadPath.close()
+
+                        // Dim outside region
+                        reusableOutsidePath.reset()
+                        reusableOutsidePath.addRect(Rect(offsetX, offsetY, offsetX + drawW, offsetY + drawH))
+                        reusableOutsidePath.addPath(reusableQuadPath)
+                        reusableOutsidePath.fillType = PathFillType.EvenOdd
+                        drawPath(reusableOutsidePath, Color.Black.copy(alpha = 0.56f))
+
+                        // Perspective rule-of-thirds guide grid
+                        val gridColor = Color.White.copy(alpha = 0.28f)
+                        val gridStroke = 1.dp.toPx()
+                        for (frac in THIRD_FRACS) {
                             drawLine(
-                                OrangeVibrant,
-                                Offset(loupeCenter.x - cross, loupeCenter.y),
-                                Offset(loupeCenter.x + cross, loupeCenter.y),
-                                strokeWidth = 2.2.dp.toPx(),
+                                gridColor,
+                                Offset(tl.x + (tr.x - tl.x) * frac, tl.y + (tr.y - tl.y) * frac),
+                                Offset(bl.x + (br.x - bl.x) * frac, bl.y + (br.y - bl.y) * frac),
+                                strokeWidth = gridStroke,
+                                pathEffect = gridDashEffect,
                             )
                             drawLine(
-                                OrangeVibrant,
-                                Offset(loupeCenter.x, loupeCenter.y - cross),
-                                Offset(loupeCenter.x, loupeCenter.y + cross),
-                                strokeWidth = 2.2.dp.toPx(),
+                                gridColor,
+                                Offset(tl.x + (bl.x - tl.x) * frac, tl.y + (bl.y - tl.y) * frac),
+                                Offset(tr.x + (br.x - tr.x) * frac, tr.y + (br.y - tr.y) * frac),
+                                strokeWidth = gridStroke,
+                                pathEffect = gridDashEffect,
                             )
                         }
-                        drawCircle(
-                            OrangeVibrant,
-                            radius = loupeRadius,
-                            center = loupeCenter,
-                            style = Stroke(width = 3.dp.toPx()),
+
+                        // Quad border
+                        drawPath(
+                            reusableQuadPath,
+                            color = themeAccent,
+                            style = Stroke(width = 2.6.dp.toPx(), cap = StrokeCap.Round, join = StrokeJoin.Round),
                         )
+
+                        // Edge midpoint pill handles
+                        val mTop = mid(tl, tr)
+                        val mRight = mid(tr, br)
+                        val mBottom = mid(br, bl)
+                        val mLeft = mid(bl, tl)
+                        val pillCorner = CornerRadius(6.dp.toPx(), 6.dp.toPx())
+                        val pillStroke = Stroke(width = 1.5.dp.toPx())
+                        val longSide = 26.dp.toPx()
+                        val shortSide = 9.dp.toPx()
+
+                        for (idx in 0 until 4) {
+                            val mp = when (idx) {
+                                0 -> mTop
+                                1 -> mRight
+                                2 -> mBottom
+                                else -> mLeft
+                            }
+                            val isActive = activeHandle == (4 + idx)
+                            val isHorizontal = idx == 0 || idx == 2
+                            val pw = if (isHorizontal) longSide else shortSide
+                            val ph = if (isHorizontal) shortSide else longSide
+                            val pillTopLeft = Offset(mp.x - pw * 0.5f, mp.y - ph * 0.5f)
+                            val pillSize = Size(pw, ph)
+                            drawRoundRect(
+                                color = if (isActive) themeAccent else Color.White,
+                                topLeft = pillTopLeft,
+                                size = pillSize,
+                                cornerRadius = pillCorner,
+                            )
+                            drawRoundRect(
+                                color = if (isActive) Color.White else themeHeroTop.copy(alpha = 0.7f),
+                                topLeft = pillTopLeft,
+                                size = pillSize,
+                                cornerRadius = pillCorner,
+                                style = pillStroke,
+                            )
+                        }
+
+                        // 4 Corner handles
+                        val handleR = 13.dp.toPx()
+                        val shadowPad = 3.dp.toPx()
+                        val shadowColor = Color.Black.copy(alpha = 0.42f)
+                        for (idx in 0 until 4) {
+                            val pt = when (idx) {
+                                0 -> tl
+                                1 -> tr
+                                2 -> br
+                                else -> bl
+                            }
+                            val isActive = idx == activeHandle
+                            val r = if (isActive) handleR * 1.22f else handleR
+                            drawCircle(shadowColor, radius = r + shadowPad, center = pt)
+                            drawCircle(Color.White, radius = r, center = pt)
+                            drawCircle(if (isActive) themeHeroTop else themeAccent, radius = r * 0.55f, center = pt)
+                        }
+                    }
+
+                    // Layer 3: Ultra-light hardware-clipped Corner Loupe (docked opposite the dragged side)
+                    if (activeHandle in 0..3) {
+                        val pts = displayedQuad.asList()
+                        val cornerIdx = activeHandle
+                        val ptNorm = pts[cornerIdx]
+                        val prevNorm = pts[(cornerIdx + 3) % 4]
+                        val nextNorm = pts[(cornerIdx + 1) % 4]
+
+                        val dockRight = ptNorm.x < 0.5f
+                        val loupeSize = 104.dp
+                        val loupeAlignment = if (dockRight) Alignment.TopEnd else Alignment.TopStart
+
+                        Box(
+                            modifier = Modifier
+                                .align(loupeAlignment)
+                                .padding(10.dp)
+                                .size(loupeSize)
+                                .shadow(6.dp, CircleShape)
+                                .clip(CircleShape)
+                                .background(themeHeroTop)
+                                .border(2.5.dp, themeAccent, CircleShape),
+                        ) {
+                            Canvas(modifier = Modifier.fillMaxSize()) {
+                                val srcW = imageBitmap.width.toFloat()
+                                val srcH = imageBitmap.height.toFloat()
+                                val centerSrcX = ptNorm.x * srcW
+                                val centerSrcY = ptNorm.y * srcH
+
+                                // Sample only a small square region directly around the active corner.
+                                val srcSpan = (min(srcW, srcH) * 0.19f).coerceIn(96f, 260f)
+                                val halfSpan = srcSpan * 0.5f
+
+                                val rawLeft = centerSrcX - halfSpan
+                                val rawTop = centerSrcY - halfSpan
+                                val rawRight = centerSrcX + halfSpan
+                                val rawBottom = centerSrcY + halfSpan
+
+                                val srcLeft = rawLeft.coerceIn(0f, srcW)
+                                val srcTop = rawTop.coerceIn(0f, srcH)
+                                val srcRight = rawRight.coerceIn(0f, srcW)
+                                val srcBottom = rawBottom.coerceIn(0f, srcH)
+
+                                val srcCropW = (srcRight - srcLeft).roundToInt()
+                                val srcCropH = (srcBottom - srcTop).roundToInt()
+
+                                if (srcCropW > 0 && srcCropH > 0) {
+                                    val iSrcLeft = srcLeft.roundToInt().coerceIn(0, (imageBitmap.width - 1).coerceAtLeast(0))
+                                    val iSrcTop = srcTop.roundToInt().coerceIn(0, (imageBitmap.height - 1).coerceAtLeast(0))
+                                    val iSrcW = srcCropW.coerceIn(1, (imageBitmap.width - iSrcLeft).coerceAtLeast(1))
+                                    val iSrcH = srcCropH.coerceIn(1, (imageBitmap.height - iSrcTop).coerceAtLeast(1))
+
+                                    val pxPerSrc = size.width / srcSpan
+                                    val dstLeft = (iSrcLeft - rawLeft) * pxPerSrc
+                                    val dstTop = (iSrcTop - rawTop) * pxPerSrc
+                                    val dstW = iSrcW * pxPerSrc
+                                    val dstH = iSrcH * pxPerSrc
+
+                                    drawImage(
+                                        image = imageBitmap,
+                                        srcOffset = IntOffset(iSrcLeft, iSrcTop),
+                                        srcSize = IntSize(iSrcW, iSrcH),
+                                        dstOffset = IntOffset(dstLeft.roundToInt(), dstTop.roundToInt()),
+                                        dstSize = IntSize(dstW.roundToInt().coerceAtLeast(1), dstH.roundToInt().coerceAtLeast(1)),
+                                    )
+                                }
+
+                                // Draw exact scaled edge preview lines converging at the corner crosshair
+                                val cx = size.width * 0.5f
+                                val cy = size.height * 0.5f
+                                val edgeStroke = 2.dp.toPx()
+                                val scaleToLoupe = size.width / srcSpan
+
+                                val vPrev = Offset(
+                                    (prevNorm.x - ptNorm.x) * srcW * scaleToLoupe,
+                                    (prevNorm.y - ptNorm.y) * srcH * scaleToLoupe,
+                                )
+                                val vNext = Offset(
+                                    (nextNorm.x - ptNorm.x) * srcW * scaleToLoupe,
+                                    (nextNorm.y - ptNorm.y) * srcH * scaleToLoupe,
+                                )
+                                drawLine(
+                                    color = themeAccent.copy(alpha = 0.85f),
+                                    start = Offset(cx, cy),
+                                    end = Offset(cx + vPrev.x, cy + vPrev.y),
+                                    strokeWidth = edgeStroke,
+                                )
+                                drawLine(
+                                    color = themeAccent.copy(alpha = 0.85f),
+                                    start = Offset(cx, cy),
+                                    end = Offset(cx + vNext.x, cy + vNext.y),
+                                    strokeWidth = edgeStroke,
+                                )
+
+                                // Center precision crosshair
+                                val arm = 13.dp.toPx()
+                                val crossStroke = 2.dp.toPx()
+                                drawLine(Color.Black.copy(alpha = 0.55f), Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = crossStroke + 2f)
+                                drawLine(Color.Black.copy(alpha = 0.55f), Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = crossStroke + 2f)
+                                drawLine(themeAccent, Offset(cx - arm, cy), Offset(cx + arm, cy), strokeWidth = crossStroke)
+                                drawLine(themeAccent, Offset(cx, cy - arm), Offset(cx, cy + arm), strokeWidth = crossStroke)
+                                drawCircle(Color.White, radius = 2.5.dp.toPx(), center = Offset(cx, cy))
+                            }
+                        }
                     }
                 }
             }
@@ -478,7 +574,7 @@ fun CropAdjustScreen(
 
         // Bottom Controls Bar
         Surface(
-            color = Color(0xFF0D1E36),
+            color = BrandHeroBottom,
             modifier = Modifier.fillMaxWidth(),
         ) {
             Column(
@@ -585,11 +681,109 @@ private fun CropToolButton(
     }
 }
 
+private val THIRD_FRACS = floatArrayOf(1f / 3f, 2f / 3f)
+
 private fun mid(a: Offset, b: Offset): Offset = Offset((a.x + b.x) * 0.5f, (a.y + b.y) * 0.5f)
+
+private fun withCorner(dq: DocumentQuad, cornerIdx: Int, p: NormPoint): DocumentQuad = when (cornerIdx) {
+    0 -> dq.copy(topLeft = p)
+    1 -> dq.copy(topRight = p)
+    2 -> dq.copy(bottomRight = p)
+    else -> dq.copy(bottomLeft = p)
+}
+
+/**
+ * Slides a corner smoothly without silently freezing when approaching a concave edge or minimum area:
+ * 1) Try full (x, y) target.
+ * 2) If invalid, try sliding independently along X or Y axis so motion hugs the legal boundary.
+ * 3) If still invalid, binary-search along the segment from old corner to target to land cleanly at the boundary.
+ */
+private fun resolveSmoothCornerUpdate(
+    dq: DocumentQuad,
+    cornerIdx: Int,
+    target: NormPoint,
+): DocumentQuad {
+    val full = withCorner(dq, cornerIdx, target)
+    if (isManualQuadValid(full)) return full
+
+    val old = dq.asList()[cornerIdx]
+    val xOnly = withCorner(dq, cornerIdx, NormPoint(target.x, old.y))
+    val yOnly = withCorner(dq, cornerIdx, NormPoint(old.x, target.y))
+    val xOk = isManualQuadValid(xOnly)
+    val yOk = isManualQuadValid(yOnly)
+    if (xOk && yOk) {
+        return if (abs(target.x - old.x) >= abs(target.y - old.y)) xOnly else yOnly
+    }
+    if (xOk) return xOnly
+    if (yOk) return yOnly
+
+    var low = 0f
+    var high = 1f
+    var best = dq
+    repeat(6) {
+        val midT = (low + high) * 0.5f
+        val candidate = withCorner(
+            dq,
+            cornerIdx,
+            NormPoint(
+                old.x + (target.x - old.x) * midT,
+                old.y + (target.y - old.y) * midT,
+            ),
+        )
+        if (isManualQuadValid(candidate)) {
+            best = candidate
+            low = midT
+        } else {
+            high = midT
+        }
+    }
+    return best
+}
+
+private fun resolveSmoothEdgeShift(
+    dq: DocumentQuad,
+    edgeIdx: Int,
+    dx: Float,
+    dy: Float,
+): DocumentQuad {
+    fun build(sx: Float, sy: Float): DocumentQuad {
+        fun shift(p: NormPoint) = NormPoint((p.x + sx).coerceIn(0f, 1f), (p.y + sy).coerceIn(0f, 1f))
+        return when (edgeIdx) {
+            0 -> dq.copy(topLeft = shift(dq.topLeft), topRight = shift(dq.topRight))
+            1 -> dq.copy(topRight = shift(dq.topRight), bottomRight = shift(dq.bottomRight))
+            2 -> dq.copy(bottomRight = shift(dq.bottomRight), bottomLeft = shift(dq.bottomLeft))
+            else -> dq.copy(bottomLeft = shift(dq.bottomLeft), topLeft = shift(dq.topLeft))
+        }
+    }
+
+    val full = build(dx, dy)
+    if (isManualQuadValid(full)) return full
+
+    val xOnly = build(dx, 0f)
+    if (isManualQuadValid(xOnly)) return xOnly
+
+    val yOnly = build(0f, dy)
+    if (isManualQuadValid(yOnly)) return yOnly
+
+    var low = 0f
+    var high = 1f
+    var best = dq
+    repeat(5) {
+        val midT = (low + high) * 0.5f
+        val candidate = build(dx * midT, dy * midT)
+        if (isManualQuadValid(candidate)) {
+            best = candidate
+            low = midT
+        } else {
+            high = midT
+        }
+    }
+    return best
+}
 
 private fun isManualQuadValid(q: DocumentQuad): Boolean {
     val area = q.area()
-    if (area < 0.025f || area > 0.99f) return false
+    if (area < 0.02f || area > 1.001f) return false
     val pts = q.asList()
     var sign = 0f
     for (i in pts.indices) {

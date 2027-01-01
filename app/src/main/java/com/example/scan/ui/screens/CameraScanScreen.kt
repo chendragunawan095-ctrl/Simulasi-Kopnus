@@ -483,9 +483,10 @@ private fun LiveDocumentCameraContent(
         )
 
         focusRingPoint?.let { pt ->
+            val focusAccent = OrangeVibrant
             Canvas(modifier = Modifier.fillMaxSize()) {
                 drawCircle(
-                    color = OrangeVibrant,
+                    color = focusAccent,
                     radius = 28.dp.toPx(),
                     center = pt,
                     style = Stroke(width = 2.dp.toPx()),

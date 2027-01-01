@@ -669,9 +669,10 @@ fun CameraScreen(
 
             // Tap focus indicator ring
             focusTapPoint?.let { pt ->
+                val focusRingColor = PosOrange
                 Canvas(modifier = Modifier.fillMaxSize()) {
                     drawCircle(
-                        color = PosOrange,
+                        color = focusRingColor,
                         radius = 30.dp.toPx(),
                         center = pt,
                         style = Stroke(width = 2.dp.toPx()),

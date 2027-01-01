@@ -499,6 +499,55 @@ class ScannerViewModel(
         }
     }
 
+    /**
+     * Imports JPEG pages already perspective-corrected and enhanced by Google ML Kit Document Scanner.
+     * Uses full-frame quad (inset = 0f) and ORIGINAL filter so edges are never double-cropped.
+     */
+    fun importScannedDocumentUris(
+        uris: List<Uri>,
+        onComplete: () -> Unit,
+    ) {
+        if (uris.isEmpty()) return
+        viewModelScope.launch {
+            _draft.update {
+                it.copy(
+                    isBusy = true,
+                    busyMessage = if (uris.size > 1) "Menyiapkan ${uris.size} halaman…" else "Menyiapkan halaman…",
+                )
+            }
+            val imported = mutableListOf<DraftPage>()
+            for (uri in uris) {
+                runCatching {
+                    val file = repository.importImageUri(uri)
+                    imported.add(
+                        DraftPage(
+                            id = UUID.randomUUID().toString(),
+                            originalPath = file.absolutePath,
+                            quad = DocumentQuad.fullFrame(inset = 0f).copy(confidence = 1f),
+                            filter = ScanFilter.ORIGINAL,
+                            rawSizeBytes = file.length(),
+                            hasAutoDetectedQuad = true,
+                        ),
+                    )
+                }.onFailure {
+                    _snackbarMessage.value = "Salah satu halaman gagal dimuat."
+                }
+            }
+            _draft.update { state ->
+                val newList = state.pages + imported
+                state.copy(
+                    pages = newList,
+                    activePageIndex = if (imported.isNotEmpty()) newList.lastIndex else state.activePageIndex,
+                    isBusy = false,
+                    busyMessage = "",
+                )
+            }
+            if (imported.isNotEmpty()) {
+                onComplete()
+            }
+        }
+    }
+
     fun updateActiveQuad(quad: DocumentQuad) {
         updateActivePage { it.copy(quad = quad) }
     }

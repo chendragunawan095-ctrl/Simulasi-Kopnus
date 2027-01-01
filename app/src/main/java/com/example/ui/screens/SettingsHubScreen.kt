@@ -336,7 +336,7 @@ fun SettingsHubScreen(
                     subtitle = current.subtitle,
                     onBack = { onSectionChange(SettingsSection.HUB) },
                 ) {
-                    KopnusposCamTheme(darkTheme = true) {
+                    KopnusposCamTheme(darkTheme = darkMode) {
                         CamProfileScreen(
                             uiState = camUiState,
                             onSaveProfile = onCamSaveProfile,

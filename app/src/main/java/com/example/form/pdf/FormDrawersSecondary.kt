@@ -67,7 +67,9 @@ object FormDrawersSecondary {
         ctx.drawText(ctx.get(FormKeys.NIK), 0.365f, 0.193f, 8.6f, 0.45f)
         ctx.drawWrapped(ctx.fullAlamatKtp(), 0.365f, 0.214f, 0.46f, lineHeightN = 0.019f, maxLines = 2, sizePt = 8.2f)
         val (bd, bm, by) = IndoFormat.splitDate(ctx.get(FormKeys.TGL_LAHIR))
-        ctx.drawText(ctx.get(FormKeys.TEMPAT_LAHIR), 0.422f, 0.251f, 8.2f, 0.14f)
+        // Dots for Tempat Lahir run from nx=0.4204 to nx=0.5228 (comma right after).
+        // Center neatly inside [0.423..0.519] with auto-shrink so it never overlaps ':' or ','.
+        ctx.drawText(ctx.upper(FormKeys.TEMPAT_LAHIR), 0.471f, 0.251f, 7.8f, 0.095f, align = Paint.Align.CENTER, minSizePt = 4.5f)
         if (bd.isNotBlank()) ctx.drawText("$bd / $bm / $by", 0.580f, 0.251f, 8.0f, 0.13f)
         ctx.drawText(ctx.get(FormKeys.NOPEN), 0.365f, 0.271f, 8.6f, 0.45f, bold = true)
         val mitraBank = ctx.get(FormKeys.KANTOR_BAYAR_MANFAAT)
@@ -84,8 +86,25 @@ object FormDrawersSecondary {
             ctx.drawText(IndoFormat.terbilang(plafon), 0.440f, 0.4654f, 9.1f, 0.36f)
         }
         ctx.drawText(ctx.get(FormKeys.JANGKA_WAKTU), 0.425f, 0.4847f, 8.4f, 0.08f)
-        ctx.drawText(ctx.get(FormKeys.TGL_MULAI), 0.425f, 0.500f, 8.0f, 0.11f)
-        ctx.drawText(ctx.get(FormKeys.TGL_JATUH_TEMPO), 0.570f, 0.500f, 8.0f, 0.12f)
+        // Point 1d: "Mulai tanggal : .../.../.... s/d .../.../...." (baseline ny=0.5085 -> draw at 0.5040)
+        val rawMulai = ctx.get(FormKeys.TGL_MULAI)
+        val (md, mm, my) = IndoFormat.splitDate(rawMulai)
+        if (md.isNotBlank() && mm.isNotBlank() && my.isNotBlank()) {
+            ctx.drawText(md, 0.429f, 0.5040f, 7.6f, 0.017f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+            ctx.drawText(mm, 0.455f, 0.5040f, 7.6f, 0.021f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+            ctx.drawText(my, 0.490f, 0.5040f, 7.6f, 0.033f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+        } else if (rawMulai.isNotBlank()) {
+            ctx.drawText(rawMulai, 0.463f, 0.5040f, 7.4f, 0.084f, align = Paint.Align.CENTER, minSizePt = 4.5f)
+        }
+        val rawAkhir = ctx.get(FormKeys.TGL_JATUH_TEMPO)
+        val (ad, am, ay) = IndoFormat.splitDate(rawAkhir)
+        if (ad.isNotBlank() && am.isNotBlank() && ay.isNotBlank()) {
+            ctx.drawText(ad, 0.558f, 0.5040f, 7.6f, 0.024f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+            ctx.drawText(am, 0.590f, 0.5040f, 7.6f, 0.024f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+            ctx.drawText(ay, 0.627f, 0.5040f, 7.6f, 0.033f, align = Paint.Align.CENTER, minSizePt = 4.8f)
+        } else if (rawAkhir.isNotBlank()) {
+            ctx.drawText(rawAkhir, 0.595f, 0.5040f, 7.4f, 0.095f, align = Paint.Align.CENTER, minSizePt = 4.5f)
+        }
         val angs = IndoFormat.parseLongSafe(ctx.get(FormKeys.ANGSURAN))
         if (angs > 0L) {
             ctx.drawText(IndoFormat.formatRupiah(angs), 0.4448f, 0.5254f, 8.4f, 0.32f, bold = true)

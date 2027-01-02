@@ -182,6 +182,42 @@ fun StepKondisiKhusus(payload: Map<String, String>, onUpdate: (String, String) -
                 FormTextField("Uraian TBO — Non SK Pensiun", v(FormKeys.TBO_NONSK_DESC), { onUpdate(FormKeys.TBO_NONSK_DESC, it) }, placeholder = "Contoh: Asli Karip / Mutasi")
                 FormRupiahField("Nominal Blokir TBO Non-SK", v(FormKeys.TBO_NONSK_NOMINAL), { onUpdate(FormKeys.TBO_NONSK_NOMINAL, it) })
                 FormTextField("Batas Tanggal Pemenuhan TBO", v(FormKeys.TBO_BATAS_TGL), { onUpdate(FormKeys.TBO_BATAS_TGL, it) }, placeholder = "dd-mm-yyyy", mono = true)
+                val tenorForDates = v(FormKeys.JANGKA_WAKTU).filter { it.isDigit() }.toIntOrNull() ?: 0
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    FormTextField(
+                        label = "Mulai Tanggal",
+                        value = v(FormKeys.TGL_MULAI),
+                        onValueChange = { onUpdate(FormKeys.TGL_MULAI, it) },
+                        placeholder = "dd-mm-yyyy",
+                        helperText = "Cetak d. Mulai tanggal",
+                        mono = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tbo_tgl_mulai_input")
+                    )
+                    FormTextField(
+                        label = "s/d (Jatuh Tempo)",
+                        value = v(FormKeys.TGL_JATUH_TEMPO),
+                        onValueChange = { onUpdate(FormKeys.TGL_JATUH_TEMPO, it) },
+                        placeholder = "dd-mm-yyyy",
+                        helperText = "Akhir tenor kredit",
+                        mono = true,
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("tbo_tgl_jatuh_tempo_input")
+                    )
+                }
+                if (tenorForDates > 0 && v(FormKeys.TGL_MULAI).isNotBlank()) {
+                    val autoEnd = IndoFormat.addMonthsDdMmYyyy(v(FormKeys.TGL_MULAI), tenorForDates)
+                    if (autoEnd.isNotBlank() && autoEnd != v(FormKeys.TGL_JATUH_TEMPO)) {
+                        TextButton(
+                            onClick = { onUpdate(FormKeys.TGL_JATUH_TEMPO, autoEnd) },
+                            modifier = Modifier.testTag("tbo_auto_end_date_button")
+                        ) {
+                            Text("Hitung s/d otomatis (+$tenorForDates bln → $autoEnd)")
+                        }
+                    }
+                }
                 val totalBlokir = FormKeys.computeTotalBlokir(payload)
                 if (totalBlokir > 0L) {
                     Text(

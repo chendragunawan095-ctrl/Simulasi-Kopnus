@@ -1,5 +1,5 @@
 # Catatan Rilis — hanya tampilkan perubahan versi terbaru.
-- Fitur tanda tangan digital dinonaktifkan sementara (tempel tanda tangan, galeri bersih, gambar langsung, dan pencetakan tanda tangan pada PDF) untuk AO, Admin, CCO, Kepala Cabang, Nasabah, Pasangan, dan Ahli Waris hingga ada ketentuan resmi berikutnya.
-- Mengetuk sakelar tempel tanda tangan, pratinjau, tombol Galeri, atau Gambar kini menampilkan pop-up pemberitahuan nonaktif sementara dengan tombol "Kembali".
-- Seluruh tanda tangan yang tersimpan sebelumnya otomatis dikosongkan dan dihapus dari perangkat, pengaturan cabang, maupun draf pengajuan (data berkas, nama, NIP, cabang, nomor HP, dan kalibrasi printer tetap aman).
-- Pratinjau tanda tangan menampilkan status kosong dengan keterangan nonaktif sementara dan mencegah tanda tangan terisi atau terimpor kembali dari cadangan.
+- Penyederhanaan laporan cetak PDF simulasi: baris Jangka Waktu hanya menampilkan angka tenor dan bulan (tanpa persentase bunga/flat), Asuransi dan Administrasi tidak lagi menampilkan persentase, serta teks kredit pembuat di samping kode QR dihapus.
+- Scan e-KTP kini ikut membaca dan menampilkan kolom Tempat Lahir untuk diteruskan otomatis ke formulir pengajuan.
+- Perbaikan cetak PDF Blokir Pencairan (Hal 1): Tempat Lahir diposisikan rapi dan presisi di tengah atas garis titik-titik tanpa mengenai tanda baca atau tulisan lain.
+- Kolom input Mulai Tanggal dan s/d (Jatuh Tempo) ditambahkan langsung di bagian Kekurangan Dokumen / Blokir (TBO) beserta hitung otomatis sesuai tenor, dengan posisi angka presisi di atas masing-masing ruang titik-titik antara tanda "/" dan "s/d".

@@ -40,10 +40,11 @@ import com.example.ui.theme.JetBrainsMono
 @Composable
 fun KtpReviewDialog(
     result: KtpScanResult,
-    onApply: (name: String, birthDateIso: String) -> Unit,
+    onApply: (name: String, birthDateIso: String, birthPlace: String) -> Unit,
     onDismiss: () -> Unit
 ) {
     var nameInput by remember(result) { mutableStateOf(result.name) }
+    var birthPlaceInput by remember(result) { mutableStateOf(result.birthPlace) }
     var birthInput by remember(result) { mutableStateOf(result.birthDateIso.orEmpty()) }
 
     AlertDialog(
@@ -113,6 +114,18 @@ fun KtpReviewDialog(
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("ktp_review_name_input")
+                )
+
+                OutlinedTextField(
+                    value = birthPlaceInput.uppercase(),
+                    onValueChange = { birthPlaceInput = it.uppercase() },
+                    label = { Text("TEMPAT LAHIR") },
+                    placeholder = { Text("Contoh: MUARA BUNGO") },
+                    singleLine = true,
+                    shape = RoundedCornerShape(12.dp),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("ktp_review_birth_place_input")
                 )
 
                 DatePickerField(
@@ -209,8 +222,8 @@ fun KtpReviewDialog(
         },
         confirmButton = {
             Button(
-                onClick = { onApply(nameInput.trim(), birthInput) },
-                enabled = nameInput.isNotBlank() || birthInput.isNotBlank(),
+                onClick = { onApply(nameInput.trim(), birthInput, birthPlaceInput.trim().uppercase()) },
+                enabled = nameInput.isNotBlank() || birthInput.isNotBlank() || birthPlaceInput.isNotBlank(),
                 colors = ButtonDefaults.buttonColors(containerColor = MaterialTheme.colorScheme.secondary),
                 modifier = Modifier.testTag("ktp_apply_button")
             ) {

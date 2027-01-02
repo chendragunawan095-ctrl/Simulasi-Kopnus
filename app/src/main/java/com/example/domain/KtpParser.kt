@@ -11,9 +11,10 @@ data class KtpScanResult(
     val nik: String?,
     val isDateVerifiedByNik: Boolean,
     val hasDateConflict: Boolean,
-    val warnings: List<String> = emptyList()
+    val warnings: List<String> = emptyList(),
+    val birthPlace: String = ""
 ) {
-    val hasAnyData: Boolean get() = name.isNotBlank() || !birthDateIso.isNullOrBlank()
+    val hasAnyData: Boolean get() = name.isNotBlank() || !birthDateIso.isNullOrBlank() || birthPlace.isNotBlank()
 }
 
 /**
@@ -45,6 +46,7 @@ object KtpParser {
         val nik = extractNik(lines)
         val nikDate = nik?.let { decodeBirthDateFromNik(it, currentYear) }
         val textDate = extractTextBirthDate(lines)
+        val birthPlace = extractBirthPlace(lines)
 
         val name = extractName(lines)
 
@@ -78,7 +80,8 @@ object KtpParser {
             nik = nik,
             isDateVerifiedByNik = isVerified,
             hasDateConflict = hasConflict,
-            warnings = warnings
+            warnings = warnings,
+            birthPlace = birthPlace
         )
     }
 
@@ -141,6 +144,45 @@ object KtpParser {
             findDateInLine(line)?.let { return it }
         }
         return null
+    }
+
+    internal fun extractBirthPlace(lines: List<String>): String {
+        val labelStripRegex = Regex("""^.*?(?:TEMPAT\s*/?\s*TGL\.?\s*LAHIR|TEMPAT\s*LAHIR|TGL\.?\s*LAHIR|TTL)\s*[:;.\-|]?\s*""", RegexOption.IGNORE_CASE)
+        lines.forEachIndexed { idx, line ->
+            if (BIRTH_LABEL_REGEX.containsMatchIn(line)) {
+                val afterLabel = labelStripRegex.replace(line, "").trim()
+                parseBirthPlaceCandidate(afterLabel)?.let { return it }
+                if (idx + 1 < lines.size) {
+                    parseBirthPlaceCandidate(lines[idx + 1])?.let { return it }
+                }
+            }
+        }
+        // Fallback: any line containing a valid date preceded by a comma and a city name
+        for (line in lines) {
+            val dateMatch = DATE_TOKEN_REGEX.find(line.uppercase(Locale.ROOT)) ?: continue
+            val prefix = line.substring(0, dateMatch.range.first).trim()
+            if (prefix.contains(",") && !prefix.uppercase(Locale.ROOT).contains("BERLAKU")) {
+                parseBirthPlaceCandidate(prefix)?.let { return it }
+            }
+        }
+        return ""
+    }
+
+    private fun parseBirthPlaceCandidate(raw: String): String? {
+        if (raw.isBlank()) return null
+        val upper = raw.uppercase(Locale.ROOT)
+        // Take the substring before any date token or comma separating place and date
+        val beforeDate = DATE_TOKEN_REGEX.find(upper)?.let { upper.substring(0, it.range.first) } ?: upper
+        val beforeComma = beforeDate.substringBefore(",")
+        val cleaned = beforeComma
+            .replace(Regex("""\b(TEMPAT|TGL|LAHIR|TTL|JENIS|KELAMIN|GOL|DARAH|ALAMAT)\b"""), " ")
+            .replace(Regex("""[^A-Z\s.\-]"""), " ")
+            .replace(Regex("""\s+"""), " ")
+            .trim()
+            .trim('.', '-', ' ')
+        if (cleaned.length < 3 || cleaned.length > 40) return null
+        if (NON_NAME_KEYWORDS.any { kw -> cleaned == kw }) return null
+        return cleaned
     }
 
     private fun findDateInLine(line: String): String? {

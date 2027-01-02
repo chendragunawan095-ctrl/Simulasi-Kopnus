@@ -719,6 +719,32 @@ object FormKeys {
             GAJI_PENSIUN -> {
                 mirrorMoney(GAJI_BERSIH, previous[GAJI_PENSIUN].orEmpty(), value)
             }
+
+            TGL_MULAI -> {
+                val tenor = previous[JANGKA_WAKTU].orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 0
+                if (tenor > 0) {
+                    val oldAuto = IndoFormat.addMonthsDdMmYyyy(previous[TGL_MULAI].orEmpty(), tenor)
+                    val newAuto = IndoFormat.addMonthsDdMmYyyy(value, tenor)
+                    val currEnd = next[TGL_JATUH_TEMPO].orEmpty()
+                    if (newAuto.isNotBlank() && (currEnd.isBlank() || currEnd == oldAuto)) {
+                        next[TGL_JATUH_TEMPO] = newAuto
+                    }
+                }
+            }
+
+            JANGKA_WAKTU -> {
+                val startDate = next[TGL_MULAI].orEmpty()
+                val oldTenor = previous[JANGKA_WAKTU].orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 0
+                val newTenor = value.filter { it.isDigit() }.toIntOrNull() ?: 0
+                if (startDate.isNotBlank() && newTenor > 0) {
+                    val oldAuto = IndoFormat.addMonthsDdMmYyyy(startDate, oldTenor)
+                    val newAuto = IndoFormat.addMonthsDdMmYyyy(startDate, newTenor)
+                    val currEnd = next[TGL_JATUH_TEMPO].orEmpty()
+                    if (newAuto.isNotBlank() && (currEnd.isBlank() || currEnd == oldAuto)) {
+                        next[TGL_JATUH_TEMPO] = newAuto
+                    }
+                }
+            }
         }
         return next
     }
@@ -766,6 +792,14 @@ object FormKeys {
         }
         if (next[DANTAL_TRANSFER_JABATAN].isNullOrBlank() && !next[MENGETAHUI_JABATAN].isNullOrBlank()) {
             next[DANTAL_TRANSFER_JABATAN] = next[MENGETAHUI_JABATAN].orEmpty()
+        }
+        if (next[TGL_MULAI].isNullOrBlank() && !next[TGL_SURAT].isNullOrBlank()) {
+            next[TGL_MULAI] = next[TGL_SURAT].orEmpty()
+        }
+        val tenorMonths = next[JANGKA_WAKTU].orEmpty().filter { it.isDigit() }.toIntOrNull() ?: 0
+        if (next[TGL_JATUH_TEMPO].isNullOrBlank() && !next[TGL_MULAI].isNullOrBlank() && tenorMonths > 0) {
+            val computedEnd = IndoFormat.addMonthsDdMmYyyy(next[TGL_MULAI].orEmpty(), tenorMonths)
+            if (computedEnd.isNotBlank()) next[TGL_JATUH_TEMPO] = computedEnd
         }
         return next
     }

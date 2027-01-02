@@ -142,6 +142,11 @@ object KtpOcrScanner {
         if (bestDate.birthDateIso == null) {
             warnings.add("Tanggal lahir belum terbaca. Pastikan bagian NIK dan Tempat/Tgl Lahir terlihat penuh.")
         }
+        val birthPlace = when {
+            primary.birthPlace.isNotBlank() && primary.birthPlace.length >= secondary.birthPlace.length -> primary.birthPlace
+            secondary.birthPlace.isNotBlank() -> secondary.birthPlace
+            else -> primary.birthPlace
+        }
         return KtpScanResult(
             name = name,
             birthDateIso = bestDate.birthDateIso,
@@ -150,7 +155,8 @@ object KtpOcrScanner {
             nik = bestDate.nik ?: primary.nik ?: secondary.nik,
             isDateVerifiedByNik = bestDate.isDateVerifiedByNik,
             hasDateConflict = bestDate.hasDateConflict,
-            warnings = warnings
+            warnings = warnings,
+            birthPlace = birthPlace
         )
     }
 

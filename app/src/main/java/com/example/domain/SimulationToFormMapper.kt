@@ -9,7 +9,8 @@ object SimulationToFormMapper {
     fun toFormPayload(
         result: SimulationResult,
         aoProfile: AoProfile = AoProfile(),
-        scannedNik: String? = null
+        scannedNik: String? = null,
+        scannedBirthPlace: String? = null
     ): Map<String, String> {
         val map = mutableMapOf<String, String>()
 
@@ -27,10 +28,20 @@ object SimulationToFormMapper {
             }
         }
 
+        val cleanBirthPlace = scannedBirthPlace?.trim().orEmpty().uppercase()
+        if (cleanBirthPlace.isNotBlank()) {
+            map[FormKeys.TEMPAT_LAHIR] = cleanBirthPlace
+        }
+
         isoToDdMmYyyy(result.birthDateIso)?.let { map[FormKeys.TGL_LAHIR] = it }
-        isoToDdMmYyyy(result.printDateIso)?.let {
-            map[FormKeys.TGL_SURAT] = it
-            map[FormKeys.TGL_PEMBUKAAN] = it
+        isoToDdMmYyyy(result.printDateIso)?.let { todayDdMmYyyy ->
+            map[FormKeys.TGL_SURAT] = todayDdMmYyyy
+            map[FormKeys.TGL_PEMBUKAAN] = todayDdMmYyyy
+            map[FormKeys.TGL_MULAI] = todayDdMmYyyy
+            if (result.tenorMonths > 0) {
+                val maturity = com.example.form.util.IndoFormat.addMonthsDdMmYyyy(todayDdMmYyyy, result.tenorMonths)
+                if (maturity.isNotBlank()) map[FormKeys.TGL_JATUH_TEMPO] = maturity
+            }
         }
 
         if (result.nopen.isNotBlank()) map[FormKeys.NOPEN] = result.nopen.trim()

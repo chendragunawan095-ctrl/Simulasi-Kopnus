@@ -97,4 +97,29 @@ object IndoFormat {
         if (d.isBlank() || m.isBlank() || y.isBlank()) return raw
         return "$d ${monthNameIndo(m)} $y"
     }
+
+    /**
+     * Adds [months] to a dd-MM-yyyy / dd/MM/yyyy date string and returns dd-MM-yyyy,
+     * or empty string if the input date is invalid or months <= 0.
+     */
+    fun addMonthsDdMmYyyy(rawDate: String, months: Int): String {
+        if (months <= 0) return ""
+        val (dStr, mStr, yStr) = splitDate(rawDate)
+        val d = dStr.toIntOrNull() ?: return ""
+        val m = mStr.toIntOrNull() ?: return ""
+        val y = yStr.toIntOrNull() ?: return ""
+        if (y < 1900 || m !in 1..12 || d !in 1..31) return ""
+        return try {
+            val cal = java.util.Calendar.getInstance().apply {
+                isLenient = false
+                clear()
+                set(y, m - 1, d)
+            }
+            cal.time // validate input date
+            cal.add(java.util.Calendar.MONTH, months)
+            SimpleDateFormat("dd-MM-yyyy", Locale("id", "ID")).format(cal.time)
+        } catch (_: Exception) {
+            ""
+        }
+    }
 }

@@ -217,14 +217,14 @@ object PdfAndQrExporter {
         drawRow("Usia", result.ageText)
         drawRow("Gaji Bersih", "Rp ${LoanCalculator.formatRupiah(result.salary)}", isMoney = true, shaded = true)
         drawRow("Plafond Pinjaman", "Rp ${LoanCalculator.formatRupiah(result.plafond)}", isMoney = true, bold = true)
-        drawRow("Jangka Waktu", "${result.tenorMonths} bulan (${LoanCalculator.formatRate(result.interestRatePercent)}% / bln flat)", shaded = true)
+        drawRow("Jangka Waktu", "${result.tenorMonths} bulan", shaded = true)
 
         drawSectionHeader("Potongan Biaya")
         val blockLabel = if (result.blockAmount == null) "Rp 0 (dikosongkan)" else "Rp ${LoanCalculator.formatRupiah(result.blockAmount)}"
         drawRow("Blokir 3× Angsuran", blockLabel, isMoney = true)
         drawRow("Take Over", "Rp ${LoanCalculator.formatRupiah(result.takeover)}", isMoney = true, shaded = true)
-        drawRow("Asuransi (${LoanCalculator.formatRate(result.insuranceRatePercent)}%)", "Rp ${LoanCalculator.formatRupiah(result.insuranceAmount)}", isMoney = true)
-        drawRow("Administrasi (${LoanCalculator.formatAdminRate(result.adminRatePercent)}%)", "Rp ${LoanCalculator.formatRupiah(result.adminAmount)}", isMoney = true, shaded = true)
+        drawRow("Asuransi", "Rp ${LoanCalculator.formatRupiah(result.insuranceAmount)}", isMoney = true)
+        drawRow("Administrasi", "Rp ${LoanCalculator.formatRupiah(result.adminAmount)}", isMoney = true, shaded = true)
         drawRow("Materai", "Rp ${LoanCalculator.formatRupiah(result.stampAmount)}", isMoney = true)
 
         // Total deductions bar
@@ -358,8 +358,7 @@ object PdfAndQrExporter {
             textSize = 8f
             typeface = Typeface.create(Typeface.DEFAULT, Typeface.ITALIC)
         }
-        canvas.drawText("REFERENSI SIMULASI LOKAL — BUKAN VERIFIKASI ONLINE.", MARGIN + qrSize + 16f, qrTop + 28f, qrTextPaint)
-        canvas.drawText("KOPNUS CREDIT ASSISTANT • DIBUAT OLEH CENDRA GUNAWAN (AO MUARA BUNGO)", MARGIN + qrSize + 16f, qrTop + 41f, qrTextPaint)
+        canvas.drawText("REFERENSI SIMULASI LOKAL — BUKAN VERIFIKASI ONLINE.", MARGIN + qrSize + 16f, qrTop + 39f, qrTextPaint)
     }
 
     fun savePdfToDownloads(context: Context, sourcePdf: File): Result<String> {

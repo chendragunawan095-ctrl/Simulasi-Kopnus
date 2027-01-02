@@ -107,6 +107,7 @@ data class MainUiState(
     val ktpReviewResult: KtpScanResult? = null,
     val lastKtpNik: String? = null,
     val lastKtpName: String = "",
+    val lastKtpBirthPlace: String = "",
     val pendingFormPrefill: Map<String, String>? = null,
     val showTenorComparison: Boolean = false,
     val comparisonScenarios: List<TenorScenario> = emptyList(),
@@ -1108,9 +1109,11 @@ class AppViewModel(
         }
     }
 
-    fun applyKtpResult(name: String, birthDateIso: String) {
+    fun applyKtpResult(name: String, birthDateIso: String, birthPlace: String = "") {
         val currentScan = _uiState.value.ktpReviewResult
         val config = formulaConfig.value
+        val cleanBirthPlace = birthPlace.trim().uppercase()
+            .ifBlank { currentScan?.birthPlace?.trim()?.uppercase().orEmpty() }
         _uiState.update { state ->
             val updatedForm = state.form.copy(
                 customerName = if (name.isNotBlank()) name else state.form.customerName,
@@ -1121,6 +1124,7 @@ class AppViewModel(
                 latestResult = null,
                 lastKtpNik = currentScan?.nik ?: state.lastKtpNik,
                 lastKtpName = if (name.isNotBlank()) name else state.lastKtpName,
+                lastKtpBirthPlace = cleanBirthPlace.ifBlank { state.lastKtpBirthPlace },
                 form = syncRateFromConfig(updatedForm, config)
             )
         }
@@ -1137,15 +1141,19 @@ class AppViewModel(
 
     fun openFormWithSimulation(result: SimulationResult) {
         val state = _uiState.value
-        val matchingNik = if (
-            !state.lastKtpNik.isNullOrBlank() &&
-            state.lastKtpName.isNotBlank() &&
+        val isSameKtpCustomer = state.lastKtpName.isNotBlank() &&
             state.lastKtpName.equals(result.customerName, ignoreCase = true)
-        ) state.lastKtpNik else null
+        val matchingNik = if (!state.lastKtpNik.isNullOrBlank() && isSameKtpCustomer) {
+            state.lastKtpNik
+        } else null
+        val matchingBirthPlace = if (state.lastKtpBirthPlace.isNotBlank() && isSameKtpCustomer) {
+            state.lastKtpBirthPlace
+        } else null
         val prefill = SimulationToFormMapper.toFormPayload(
             result = result,
             aoProfile = aoProfile.value,
-            scannedNik = matchingNik
+            scannedNik = matchingNik,
+            scannedBirthPlace = matchingBirthPlace
         )
         _uiState.update {
             it.copy(
